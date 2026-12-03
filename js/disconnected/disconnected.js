@@ -26,9 +26,9 @@ async function showDisconnections() {
       AdminUI.cell(row,WaterStore.money(Number(customer.outstanding)),'Outstanding balance').className=
         Number(customer.outstanding)>0?'service-balance-due':'service-balance-clear';
       const status=AdminUI.cell(row,'','Status');const text=document.createElement('span');
-      text.className='service-status-pill '+(customer.active?'is-active'
-        :customer.connectionStatus==='Disconnected'?'is-disconnected':'is-inactive');
-      text.textContent=customer.connectionStatus;status.appendChild(text);
+      // Inactive and Disconnected both show as "Disconnected" on this page.
+      text.className='service-status-pill '+(customer.active?'is-active':'is-disconnected');
+      text.textContent=customer.active?'Active':'Disconnected';status.appendChild(text);
       const actions=AdminUI.cell(row,'','Actions');
       const profile=document.createElement('a');profile.className='btn action-view';
       profile.href='customer-profile.html?id='+encodeURIComponent(customer.id);
@@ -50,7 +50,8 @@ async function changeConnection(customer) {
   try {
     const reason=document.createElement('textarea');reason.required=true;reason.maxLength=500;reason.rows=3;
     const label=document.createElement('label');label.textContent='Reason (required)';label.appendChild(reason);
-    const preview=document.createElement('section');preview.appendChild(label);
+    reason.placeholder='Enter the reason for this change';
+    const preview=document.createElement('section');preview.className='service-reason-field';preview.appendChild(label);
     const disconnect=customer.active;
     const reconnect=customer.connectionStatus==='Disconnected';
     if(!disconnect && (customer.serviceStatus!=='Installed' || !customer.meterId)) {

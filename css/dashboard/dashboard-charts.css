@@ -45,7 +45,8 @@ html body .dashboard-charts .collections-year-control #collectionsYear {
   color: var(--color-ink);
   font: inherit;
 }
-.dashboard-charts .consumption-panel {
+/* Monthly collections spans the full row below consumption and bill status. */
+.dashboard-charts .collections-panel {
   grid-column: 1 / -1;
 }
 .dashboard-chart {
@@ -266,10 +267,10 @@ html.theme-teal .dashboard-charts .panel-header h2 {
   fill-opacity: 0.12;
   stroke: none;
 }
+/* Point markers are hidden; they stay as invisible hover targets for the value tooltip. */
 .chart-point {
-  fill: var(--color-surface);
-  stroke: var(--color-primary);
-  stroke-width: 3;
+  fill: transparent;
+  stroke: none;
 }
 .chart-pie-empty {
   fill: var(--table-heading);

@@ -74,7 +74,8 @@ function renderDashboardCharts(data) {
     const chartWidth = Math.max(
       560,
       110 + values.length * 90,
-      id === 'consumptionChart' ? availableWidth : 0,
+      // Both line/bar charts stretch to their panel so text is not scaled up.
+      ['collectionsChart', 'consumptionChart'].includes(id) ? availableWidth : 0,
     );
     const svg = chartNode('svg', {
       viewBox: '0 0 ' + chartWidth + ' 260',
