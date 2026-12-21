@@ -5,6 +5,7 @@
     <script src="../js/shared/api-config.js"></script>
     <script src="../js/shared/api.js"></script>
     <script src="../js/auth/auth.js"></script>
+    <script src="../js/shared/offline.js"></script>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Settings — Pio Duran Water Supply</title>
@@ -163,6 +164,7 @@
             <button
               type="button"
               id="adminLogsTab"
+              data-admin-only
               role="tab"
               aria-controls="adminLogsPanel"
               aria-selected="false"
@@ -173,12 +175,19 @@
             <button
               type="button"
               id="consumerLogsTab"
+              data-admin-only
               role="tab"
               aria-controls="consumerLogsPanel"
               aria-selected="false"
               tabindex="-1"
             >
               <i class="bi bi-people" aria-hidden="true"></i><span>Consumer logs</span>
+            </button>
+            <button type="button" id="staffLogsTab" role="tab" aria-controls="staffLogsPanel" aria-selected="false" tabindex="-1" data-admin-only>
+              <i class="bi bi-person-badge" aria-hidden="true"></i><span>Staff logs</span>
+            </button>
+            <button type="button" id="staffAccountsTab" role="tab" aria-controls="staffAccountsPanel" aria-selected="false" tabindex="-1" data-admin-only>
+              <i class="bi bi-person-gear" aria-hidden="true"></i><span>Staff accounts</span>
             </button>
           </nav>
           <p id="pageMessage" role="status" tabindex="-1"></p>
@@ -293,6 +302,46 @@
               ></nav>
             </div>
           </section>
+          <section class="panel section-tab-panel" id="staffLogsPanel" role="tabpanel" aria-labelledby="staffLogsTab" hidden>
+            <div class="panel-header"><h2>Staff activity logs</h2></div>
+            <div class="admin-body">
+              <div class="inline-record-toolbar settings-log-toolbar">
+                <label>Search logs<input id="staffActivitySearch" class="admin-filter" type="search" placeholder="Action, account or staff" /></label
+                ><label>Date<input id="staffActivityDate" class="admin-filter" type="date" /></label
+                ><button type="button" class="btn" id="clearStaffActivityFilters">Clear filters</button>
+              </div>
+              <div class="table-scroll">
+                <table>
+                  <thead>
+                    <tr><th>Date / time</th><th>Action</th><th>Account / record</th><th>Details</th><th>Staff</th></tr>
+                  </thead>
+                  <tbody id="staffActivityRows"></tbody>
+                </table>
+              </div>
+              <nav id="staffActivityPagination" class="record-pagination" aria-label="Staff log pages"></nav>
+            </div>
+          </section>
+          <section class="panel section-tab-panel" id="staffAccountsPanel" role="tabpanel" aria-labelledby="staffAccountsTab" hidden>
+            <div class="panel-header"><h2>Staff accounts</h2></div>
+            <div class="admin-body">
+              <p class="form-help">Staff record payments, meter readings and customer details, and can keep working offline for up to 5 days. A new staff member, or one whose password you reset, chooses a new password at the next sign-in.</p>
+              <form id="staffForm" class="admin-form staff-form" novalidate>
+                <label>Full name<input name="fullName" autocomplete="off" required minlength="2" maxlength="120" placeholder="Juan Dela Cruz" /></label>
+                <label>Username<input name="username" autocomplete="off" required minlength="3" maxlength="40" pattern="[A-Za-z0-9._-]{3,40}" placeholder="juan.delacruz" /></label>
+                <label>Temporary password<input name="password" type="password" autocomplete="new-password" required minlength="8" maxlength="128" /></label>
+                <div class="wide"><button type="submit" class="btn btn-primary"><i class="bi bi-person-plus" aria-hidden="true"></i> Add staff</button></div>
+              </form>
+              <p id="staffMessage" role="status"></p>
+              <div class="table-scroll">
+                <table>
+                  <thead>
+                    <tr><th>Full name</th><th>Username</th><th>Status</th><th>Last sign-in</th><th>Actions</th></tr>
+                  </thead>
+                  <tbody id="staffRows"></tbody>
+                </table>
+              </div>
+            </div>
+          </section>
         </main>
       </div>
     </div>
@@ -306,6 +355,7 @@
     <script src="../js/shared/section-tabs.js"></script>
     <script src="../js/settings/activity-logs.js"></script>
     <script src="../js/settings/change-password.js"></script>
+    <script src="../js/settings/staff-accounts.js"></script>
     <script src="../js/shared/mobile-filters.js"></script>
     <script src="../js/shared/mobile-tables.js"></script>
   </body>

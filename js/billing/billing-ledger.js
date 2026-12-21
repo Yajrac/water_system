@@ -2,6 +2,19 @@
 (async function initializeBillingLedger() {
   if (!(await AdminAuth.ready)) return;
   const get = (id) => document.getElementById(id);
+  // Offline: setups, meters and readings come from the copy saved on this computer
+  // (js/shared/offline.js) and readings are queued; they are sent when online.
+  const offlineAvailable = typeof PWSSOffline !== 'undefined' && PWSSOffline.enabled();
+  const workingOffline = () => offlineAvailable && (AdminAuth.offline || !PWSSOffline.isOnline());
+  const unreachable = (error) => offlineAvailable && !error?.status;
+  const offlineText = 'Offline: readings are saved on this computer and sent to the server when the internet is back.';
+  let offlineMode = false;
+  // Staff record readings only: billing setups and bill generation are done by an admin.
+  const staff = AdminAuth.isStaff?.() === true;
+  const pickOnly = () => offlineMode || staff;
+  const needsInternet = (what) => staff
+    ? showNotice('Admin needed', what + ' is done by an admin. Ask an admin, then reload this page.')
+    : showNotice('Internet needed', what + ' needs an internet connection. Meter readings can still be saved offline.');
   // Entry status text plus a tone for its pill: saved, unsaved, busy or error.
   const setEntryStatus = (text) => {
     const node = get('ledgerEntryStatus');
@@ -176,6 +189,45 @@
     render();
     totals();
   }
+  async function loadMeterData(setupId) {
+    if (!offlineMode) {
+      try { return await MeterEntryAPI.list(setupId); }
+      catch (error) {
+        if (!unreachable(error)) throw error;
+        offlineMode = true;
+      }
+    }
+    const record = await PWSSOffline.get('meter', String(setupId));
+    if (!record) throw new AdminApiError('The meters of this barangay were not saved for offline use.', 0);
+    return record;
+  }
+  async function saveReading(setupId, customer, fields, existing) {
+    if (!offlineMode) {
+      try { return await MeterEntryAPI.save(setupId, customer, fields, existing); }
+      catch (error) {
+        if (!unreachable(error)) throw error;
+        offlineMode = true;
+      }
+    }
+    const payload = {
+      setupId: String(setupId), customerId: String(customer.id), meterId: String(customer.meterId),
+      previous: customer.previous, consumption: fields.consumption.value.trim(),
+      connectionCharge: fields.connection.value.trim() || '0',
+      late: fields.late.value.trim() || '0', other: fields.other.value.trim() || '0',
+    };
+    // One queued reading per customer: saving again replaces it, keeping the
+    // revision of the reading the server knows (if any).
+    const queued = (await PWSSOffline.getAll('queue')).find((op) => op.type === 'meter-reading' &&
+      op.payload.setupId === payload.setupId && op.payload.customerId === payload.customerId);
+    const revision = queued ? queued.payload.revision : existing?.pendingSync ? undefined : existing?.revision;
+    if (revision) payload.revision = revision;
+    if (queued) await PWSSOffline.put('queue', { ...queued, payload, recordedAt: new Date().toISOString() });
+    else await PWSSOffline.enqueue('meter-reading', payload);
+    const record = await PWSSOffline.get('meter', payload.setupId);
+    if (record) await PWSSOffline.put('meter', PWSSOffline.withReading(record, payload));
+    await PWSSOffline.countQueue();
+    return PWSSOffline.withReading({ entries: [] }, payload).entries[0];
+  }
   async function loadEntries({ preserve = false } = {}) {
     const version = ++loadVersion;
     const previousId = selectedId;
@@ -191,7 +243,7 @@
     loading = true;
     if (!preserve) render();
     try {
-      const data = await MeterEntryAPI.list(currentSetup().id);
+      const data = await loadMeterData(currentSetup().id);
       if (version !== loadVersion) return;
       customers = data.customers;
       entries = new Map(
@@ -200,7 +252,7 @@
           .map((entry) => [entry.customerId, entry]),
       );
       setups.set(selectedArea, data.setup);
-      AdminUI.message('');
+      AdminUI.message(offlineMode ? offlineText : '');
     } catch (error) {
       if (version === loadVersion)
         AdminUI.message(error.message + ' Reopen Billing setup and continue to retry.');
@@ -246,7 +298,7 @@
     setEntryStatus('Saving entry...');
     render();
     try {
-      const saved = await MeterEntryAPI.save(
+      const saved = await saveReading(
         currentSetup().id,
         customer,
         form.elements,
@@ -265,7 +317,9 @@
         AdminUI.message(customer.name + ' entry saved. Next consumer: ' + next.name + '.');
       } else {
         render();
-        AdminUI.message('All consumer entries are saved. You can now generate bills.');
+        AdminUI.message(staff
+          ? 'All consumer entries are saved. An admin can now generate the bills.'
+          : 'All consumer entries are saved. You can now generate bills.');
       }
     } catch (error) {
       setEntryStatus('Entry not saved');
@@ -286,6 +340,13 @@
   }
   setupArea.addEventListener('change', loadSetupFields);
   get('changeLedgerSetup').addEventListener('click', () => {
+    if (pickOnly()) {
+      // Offline: only switch between the barangays saved on this computer.
+      setupArea.value = selectedArea;
+      loadSetupFields();
+      setupDialog.showModal();
+      return;
+    }
     setupArea.value = selectedArea;
     loadSetupFields();
     setupDialog.showModal();
@@ -301,6 +362,16 @@
     event.preventDefault();
     if (savingSetup) return;
     const area = areas.find((item) => item.name === setupArea.value);
+    if (pickOnly()) {
+      // Offline (or for staff) the dialog only picks an existing setup; changing its rate or due date needs internet.
+      const saved = setups.get(setupArea.value);
+      if (!saved) return needsInternet('Creating a billing setup');
+      if (get('ledgerSetupDue').value !== saved.due || get('ledgerSetupRate').value !== saved.rate)
+        return needsInternet('Changing a billing setup');
+      setupDialog.close();
+      selectedArea = setupArea.value;
+      return loadEntries();
+    }
     const due = get('ledgerSetupDue').value;
     const rate = get('ledgerSetupRate').value;
     if (
@@ -348,6 +419,7 @@
   get('ledgerSearch').addEventListener('input', render);
   get('generateLedgerBills').addEventListener('click', async () => {
     if (generating || saving || loading || dirty || !currentSetup()) return;
+    if (staff || offlineMode || workingOffline()) return needsInternet('Generating bills');
     generating = true;
     get('changeLedgerSetup').disabled = true;
     setFieldsDisabled(true);
@@ -386,6 +458,12 @@
       render();
     }
   });
+  // Back online: read from the server again when nothing is being typed.
+  if (typeof window !== 'undefined') window.addEventListener('pwss:connection', (event) => {
+    if (!event.detail.online || !offlineMode || !AdminAPI.getToken()) return;
+    offlineMode = false;
+    if (!dirty && !saving && !generating) loadEntries({ preserve: true });
+  });
   document.addEventListener('admin:refresh-content', (event) => {
     if (dirty || generating || saving || savingSetup || loading) {
       AdminUI.message('Save your meter reading before refreshing.');
@@ -393,24 +471,41 @@
     }
     event.detail.tasks.push(loadEntries({ preserve: true }));
   });
+  if (staff) get('generateLedgerBills').hidden = true;
   clearEntry();
   render();
   try {
-    const [registered, saved] = await Promise.all([
-      AdminAPI.request('/barangays'),
-      AdminAPI.request('/billing-setups?month=' + cycle),
-    ]);
+    let registered, saved;
+    if (!workingOffline()) {
+      try {
+        [registered, saved] = await Promise.all([
+          AdminAPI.request('/barangays'),
+          AdminAPI.request('/billing-setups?month=' + cycle),
+        ]);
+      } catch (error) {
+        if (!unreachable(error)) throw error;
+      }
+    }
+    if (!registered) {
+      offlineMode = true;
+      registered = (await PWSSOffline.getAll('barangays')).map((area) => ({ ...area, is_active: 1 }));
+      saved = (await PWSSOffline.getAll('meter')).map((record) => record.setup).filter((setup) => setup?.month === cycle);
+      AdminUI.message(saved.length ? offlineText : 'Offline: no billing setup for this month was saved on this computer. Connect to the internet to set one up.');
+    }
     areas = registered.filter((area) => Number(area.is_active) === 1);
     get('changeLedgerSetup').disabled = false;
     setups = new Map(saved.map((setup) => [setup.barangay, setup]));
     areas.forEach((area) => setupArea.add(new Option(globalThis.barangayLabel?.(area.name) ?? area.name, area.name)));
     const requested = new URLSearchParams(location.search).get('barangay');
     if (areas.some((area) => area.name === requested)) selectedArea = requested;
+    if (pickOnly() && !currentSetup() && setups.size) selectedArea = [...setups.keys()][0];
     await loadEntries();
-    if (!currentSetup()) {
+    if (!currentSetup() && !pickOnly()) {
       loadSetupFields();
       setupDialog.showModal();
     }
+    if (staff && !setups.size)
+      AdminUI.message('No billing setup for this month yet. Ask an admin to set one up before recording meter readings.');
   } catch (error) {
     get('changeLedgerSetup').disabled = true;
     await showNotice('Billing setup unavailable', error.message + ' Reload the page to try again.');

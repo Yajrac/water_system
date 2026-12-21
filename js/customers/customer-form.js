@@ -375,7 +375,11 @@ customerForm.addEventListener('submit', async (event) => {
     customer.name +
       (savedCustomer ? ' has been updated.' : ' has been registered.') +
       '\nAccount number: ' +
-      persisted.account,
+      persisted.account +
+      (persisted.offline
+        ? '\n\nSaved offline on this computer. It is sent to the server when the internet is back.' +
+          ' A consumer app login (username and password) can be set up online after it syncs.'
+        : ''),
   );
   if (savedCustomer) {
     location.href = 'customers.html';

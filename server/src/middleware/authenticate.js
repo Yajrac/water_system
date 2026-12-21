@@ -40,7 +40,7 @@ export function createAuthenticate(lookupUser = findUserById) {
 
     // Use current database status and permissions, not a potentially stale token role.
     const user = await lookupUser(claims.sub);
-    if (!user || Number(user.is_active) !== 1 || !['admin', 'consumer'].includes(user.role)) {
+    if (!user || Number(user.is_active) !== 1 || !['admin', 'staff', 'consumer'].includes(user.role)) {
       throw new AppError('Access token is invalid or expired. Please sign in again.', 401);
     }
     if ((claims.version ?? 0) !== Number(user.auth_version || 0)) {
@@ -51,6 +51,7 @@ export function createAuthenticate(lookupUser = findUserById) {
       id: String(user.id),
       username: user.username,
       role: user.role,
+      fullName: user.full_name || '',
       mustChangePassword: Number(user.must_change_password) === 1,
     };
 

@@ -53,6 +53,7 @@ function browser({ page = 'login.html', search = '', stored = {}, respond } = {}
       createElement: () => ({ setAttribute() {}, append() {}, appendChild() {}, addEventListener() {} }),
       getElementById: () => null,
       querySelector: () => null,
+      querySelectorAll: () => [],
       documentElement: {
         classList: { add: (name) => classes.add(name), remove: (name) => classes.delete(name) },
       },
@@ -63,6 +64,9 @@ function browser({ page = 'login.html', search = '', stored = {}, respond } = {}
     AbortController,
     URLSearchParams,
     atob,
+    btoa,
+    crypto: globalThis.crypto,
+    TextEncoder,
     setTimeout: (callback, delay) => {
       timers.set(++nextTimer, { callback, delay });
       return nextTimer;
@@ -345,4 +349,104 @@ test('temporary admin can open password settings without a redirect loop', async
   assert.equal(app.redirects.length, 0);
   app.flushLoading();
   assert.equal(app.classes.has('auth-pending'), false);
+});
+
+const day = 24 * 60 * 60 * 1000;
+const staff = { id: '2', username: 'juan', fullName: 'Juan Dela Cruz', role: 'staff' };
+const offlineIdentity = (verifiedAt = Date.now() - day, who = staff) => ({
+  'pwss-offline-verified-at': String(verifiedAt),
+  'pwss-offline-user': JSON.stringify(who),
+});
+
+test('staff: only their pages open; others go to the Payment page', async () => {
+  const blocked = browser({ page: 'index.html', stored: { [key]: token },
+    respond: () => ({ body: { success: true, data: { user: staff } } }) });
+  assert.equal(await blocked.auth.ready, null);
+  assert.deepEqual(blocked.redirects, ['record-payment.html']);
+  const allowed = browser({ page: 'billing.html', stored: { [key]: token },
+    respond: () => ({ body: { success: true, data: { user: staff } } }) });
+  assert.equal((await allowed.auth.ready).role, 'staff');
+  assert.equal(allowed.redirects.length, 0);
+  assert.equal(allowed.classes.has('role-staff'), true);
+  assert.equal(allowed.auth.destination(), 'index.html'.replace('index.html', 'record-payment.html'));
+});
+
+test('offline: admins work online only and keep no offline identity', async () => {
+  const admin = browser({ page: 'customers.html', stored: { [key]: token, ...offlineIdentity(Date.now() - day, user) },
+    respond: () => ({ body: { success: true, data: { user } } }) });
+  await admin.auth.ready;
+  assert.equal(admin.storage.has('pwss-offline-user'), false);
+  const down = browser({ page: 'customers.html',
+    stored: { [key]: token, 'pwss-admin-refresh-token': 'renewable', ...offlineIdentity(Date.now() - day, user) },
+    respond: () => new TypeError('Network down') });
+  assert.equal(await down.auth.ready, null);
+  assert.equal(down.auth.offline, false);
+  const login = browser({ respond: () => ({ body: { success: true, data: { user, accessToken: token, refreshToken: 'r' } } }) });
+  await login.auth.ready;
+  await login.auth.login('admin', 'correct horse battery');
+  assert.equal(login.storage.has('pwss-offline-verifier'), false);
+});
+
+test('offline: a recently verified staff member keeps working when the server cannot be reached', async () => {
+  const app = browser({ page: 'record-payment.html',
+    stored: { [key]: token, 'pwss-admin-refresh-token': 'renewable', ...offlineIdentity() },
+    respond: () => new TypeError('Network down') });
+  assert.equal((await app.auth.ready).role, 'staff');
+  assert.equal(app.auth.offline, true);
+  assert.equal(app.redirects.length, 0);
+  assert.equal(app.storage.get(key), token);
+});
+
+test('offline: access ends 5 days after the last online verification', async () => {
+  const app = browser({ page: 'record-payment.html',
+    stored: { [key]: token, 'pwss-admin-refresh-token': 'renewable', ...offlineIdentity(Date.now() - 5 * day - 60000) },
+    respond: () => new TypeError('Network down') });
+  assert.equal(await app.auth.ready, null);
+  assert.equal(app.auth.offline, false);
+  assert.ok(app.auth.sessionError.includes('Cannot reach the server'));
+});
+
+test('offline: staff sign-in saves a password hash (never the password) and unlocks offline after idle sign-out', async () => {
+  const online = browser({ respond: () => ({ body: { success: true, data: { user: staff, accessToken: token, refreshToken: 'r' } } }) });
+  await online.auth.ready;
+  await online.auth.login('Juan', 'correct horse battery');
+  const verifier = JSON.parse(online.storage.get('pwss-offline-verifier'));
+  assert.equal(verifier.username, 'juan');
+  assert.equal([...online.storage.values()].some((value) => value.includes('correct horse battery')), false);
+
+  // Idle sign-out keeps the offline identity but removes the online session.
+  online.storage.set('pwss-admin-last-activity', String(Date.now() - 9 * 60 * 60 * 1000));
+  assert.equal(online.auth.checkIdle(), false);
+  assert.equal(online.storage.has(key), false);
+  assert.ok(online.storage.has('pwss-offline-verifier'));
+
+  await assert.rejects(online.auth.unlockOffline('juan', 'wrong password'), /Wrong username or password/);
+  await assert.rejects(online.auth.unlockOffline('other', 'correct horse battery'), /Wrong username or password/);
+  assert.equal((await online.auth.unlockOffline(' JUAN ', 'correct horse battery')).role, 'staff');
+  assert.equal(online.storage.get('pwss-offline-unlocked'), '1');
+
+  // A staff page then opens offline without an online session.
+  const page = browser({ page: 'record-payment.html', stored: Object.fromEntries(online.storage),
+    respond: () => new TypeError('Network down') });
+  assert.equal((await page.auth.ready).role, 'staff');
+  assert.equal(page.auth.offline, true);
+  assert.equal(page.redirects.length, 0);
+});
+
+test('offline: unlocking is refused after the offline window or without a saved hash', async () => {
+  const app = browser({ stored: offlineIdentity(Date.now() - 6 * day), respond: () => new TypeError('Network down') });
+  await app.auth.ready;
+  await assert.rejects(app.auth.unlockOffline('juan', 'x'), /within 5 days/);
+  const fresh = browser({ stored: offlineIdentity(), respond: () => new TypeError('Network down') });
+  await fresh.auth.ready;
+  await assert.rejects(fresh.auth.unlockOffline('juan', 'x'), /not set up/);
+});
+
+test('offline: a server rejection removes offline access completely', async () => {
+  const app = browser({ page: 'customers.html',
+    stored: { [key]: token, 'pwss-offline-verifier': '{}', ...offlineIdentity() },
+    respond: () => ({ status: 401, body: { success: false, message: 'Invalid token' } }) });
+  assert.equal(await app.auth.ready, null);
+  for (const name of ['pwss-offline-verified-at', 'pwss-offline-user', 'pwss-offline-verifier'])
+    assert.equal(app.storage.has(name), false);
 });

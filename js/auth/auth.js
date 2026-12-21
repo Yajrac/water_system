@@ -8,10 +8,12 @@ const AdminAuth = {
   idleKey: 'pwss-admin-last-activity',
   idleLimitMs: 8 * 60 * 60 * 1000,
   checkIdle() {
-    if (!AdminAPI.getToken() && !localStorage.getItem('pwss-admin-refresh-token')) return true;
+    if (!AdminAPI.getToken() && !localStorage.getItem('pwss-admin-refresh-token') &&
+        sessionStorage.getItem('pwss-offline-unlocked') !== '1') return true;
     const last = Number(localStorage.getItem(this.idleKey));
     if (last > 0 && Date.now() - last >= this.idleLimitMs) {
-      this.clear();
+      // Idle sign-out keeps offline access, so the admin can unlock again offline.
+      this.clear({ keepOffline: true });
       this.idleExpired = true;
       this.redirectToLogin('idle');
       return false;
@@ -26,7 +28,7 @@ const AdminAuth = {
     this.idleTimer = setTimeout(() => this.scheduleIdle(), Math.max(1, this.idleLimitMs - (Date.now() - last)));
   },
   recordActivity() {
-    if (!this.checkIdle() || !AdminAPI.getToken()) return;
+    if (!this.checkIdle() || (!AdminAPI.getToken() && !this.offline)) return;
     const last = Number(localStorage.getItem(this.idleKey));
     if (Date.now() - last < 30000) return;
     localStorage.setItem(this.idleKey, String(Date.now()));
@@ -35,7 +37,84 @@ const AdminAuth = {
   loggedIn() {
     return Boolean(this.user && AdminAPI.getToken());
   },
-  clear() {
+  // Offline recording: an admin verified online within the last 5 days may keep
+  // working while the server cannot be reached; records sync when it is back.
+  // If the session ended (for example after 8 idle hours), the admin unlocks it
+  // offline with the same password, checked against a PBKDF2 hash saved at the
+  // last online sign-in. Only Log out or a server rejection removes this.
+  offline: false,
+  offlineDays: 5,
+  // Admins use the whole website; staff record payments, meter readings and customers.
+  websiteRoles: ['admin', 'staff'],
+  staffPages: [
+    'record-payment.html', 'payment-history.html', 'bill-balances.html', 'billing.html',
+    'generated-bills.html', 'customers.html', 'customer-form.html', 'customer-profile.html',
+    'customer-application.html', 'settings.html',
+  ],
+  staffHome: 'record-payment.html',
+  isStaff() {
+    return this.user?.role === 'staff';
+  },
+  allowsPage(page, user = this.user) {
+    return user?.role !== 'staff' || this.staffPages.includes(page);
+  },
+  offlineKeys: ['pwss-offline-verified-at', 'pwss-offline-user', 'pwss-offline-verifier'],
+  rememberVerified(user) {
+    // Offline recording is for staff accounts only; admins work online.
+    if (user?.role !== 'staff') {
+      for (const key of this.offlineKeys) localStorage.removeItem(key);
+      return;
+    }
+    localStorage.setItem('pwss-offline-verified-at', String(Date.now()));
+    localStorage.setItem('pwss-offline-user', JSON.stringify(user));
+  },
+  async derivePassword(password, salt) {
+    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
+    const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: 210000, hash: 'SHA-256' }, key, 256);
+    return btoa(String.fromCharCode(...new Uint8Array(bits)));
+  },
+  async rememberPassword(username, password) {
+    if (!globalThis.crypto?.subtle) return;
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    localStorage.setItem('pwss-offline-verifier', JSON.stringify({
+      username: username.trim().toLowerCase(),
+      salt: btoa(String.fromCharCode(...salt)),
+      hash: await this.derivePassword(password, salt),
+    }));
+  },
+  offlineWindowOpen() {
+    const verifiedAt = Number(localStorage.getItem('pwss-offline-verified-at'));
+    return Boolean(verifiedAt) && Date.now() - verifiedAt <= this.offlineDays * 86400000;
+  },
+  offlineUser() {
+    if (!this.offlineWindowOpen()) return null;
+    const unlocked = sessionStorage.getItem('pwss-offline-unlocked') === '1';
+    if (!unlocked && !AdminAPI.getToken() && !localStorage.getItem('pwss-admin-refresh-token')) return null;
+    try {
+      const user = JSON.parse(localStorage.getItem('pwss-offline-user'));
+      return user?.role === 'staff' ? user : null;
+    } catch {
+      return null;
+    }
+  },
+  async unlockOffline(username, password) {
+    const fail = (message) => { throw new AdminApiError(message, 0); };
+    if (!this.offlineWindowOpen())
+      fail('Cannot reach the server, and offline sign-in is only available within ' +
+        this.offlineDays + ' days of your last online sign-in on this computer.');
+    let verifier = null;
+    try { verifier = JSON.parse(localStorage.getItem('pwss-offline-verifier')); } catch { /* none */ }
+    if (!verifier || !globalThis.crypto?.subtle) fail('Cannot reach the server. Offline sign-in is not set up on this computer.');
+    const salt = Uint8Array.from(atob(verifier.salt), (c) => c.charCodeAt(0));
+    const hash = await this.derivePassword(password, salt);
+    if (verifier.username !== username.trim().toLowerCase() || hash !== verifier.hash)
+      fail('Wrong username or password for offline sign-in.');
+    sessionStorage.setItem('pwss-offline-unlocked', '1');
+    localStorage.setItem(this.idleKey, String(Date.now()));
+    this.idleExpired = false;
+    return this.offlineUser();
+  },
+  clear({ keepOffline = false } = {}) {
     clearTimeout(this.expiryTimer);
     clearTimeout(this.idleTimer);
     localStorage.removeItem(this.idleKey);
@@ -43,7 +122,10 @@ const AdminAuth = {
     localStorage.removeItem(AdminAPI.tokenKey);
     localStorage.removeItem('pwss-admin-refresh-token');
     sessionStorage.removeItem('pwss-admin-session');
+    sessionStorage.removeItem('pwss-offline-unlocked');
+    if (!keepOffline) for (const key of this.offlineKeys) localStorage.removeItem(key);
     this.user = null;
+    this.offline = false;
   },
   scheduleExpiry(token) {
     clearTimeout(this.expiryTimer);
@@ -55,7 +137,7 @@ const AdminAuth = {
       this.expiryTimer = setTimeout(async () => {
         if (AdminAPI.getToken() !== token) return;
         if (!localStorage.getItem('pwss-admin-refresh-token')) {
-          this.clear();
+          this.clear({ keepOffline: true });
           this.redirectToLogin('expired');
           return;
         }
@@ -101,11 +183,13 @@ const AdminAuth = {
     this.checking = (async () => {
       const result = await AdminAPI.request('/auth/me');
       if (!AdminAPI.getToken()) return null;
-      if (result?.user?.role !== 'admin') {
+      if (!this.websiteRoles.includes(result?.user?.role)) {
         this.clear();
-        throw new AdminApiError('This account does not have admin access.', 403);
+        throw new AdminApiError('This account does not have access to the office website.', 403);
       }
       this.user = result.user;
+      this.offline = false;
+      this.rememberVerified(result.user);
       this.scheduleExpiry(AdminAPI.getToken());
       this.scheduleIdle();
       return this.user;
@@ -122,8 +206,8 @@ const AdminAuth = {
       body: { username, password },
       authenticated: false,
     });
-    if (result?.user?.role !== 'admin') {
-      throw new AdminApiError('This account does not have admin access.', 403);
+    if (!this.websiteRoles.includes(result?.user?.role)) {
+      throw new AdminApiError('This account does not have access to the office website.', 403);
     }
     if (typeof result.accessToken !== 'string' || !result.accessToken) {
       throw new AdminApiError('The server returned an unexpected login response.');
@@ -133,6 +217,9 @@ const AdminAuth = {
     localStorage.setItem(AdminAPI.tokenKey, result.accessToken);
     if (result.refreshToken) localStorage.setItem('pwss-admin-refresh-token', result.refreshToken);
     this.user = result.user;
+    this.rememberVerified(result.user);
+    // Lets a staff member unlock the website offline for the next few days.
+    if (result.user.role === 'staff') await this.rememberPassword(username, password).catch(() => {});
     localStorage.setItem(this.idleKey, String(Date.now()));
     this.scheduleExpiry(result.accessToken);
     this.scheduleIdle();
@@ -141,6 +228,9 @@ const AdminAuth = {
   async logout() {
     const refreshToken = localStorage.getItem('pwss-admin-refresh-token');
     this.clear();
+    // The saved copy of customers and bills goes too; unsynced records are kept
+    // (the Log out button refuses while any are pending).
+    if (typeof PWSSOffline !== 'undefined') await PWSSOffline.clearLocal().catch(() => {});
     if (refreshToken) {
       try { await AdminAPI.request('/auth/logout', { method: 'POST', body: { refreshToken }, authenticated: false }); }
       catch { /* Local credentials stay cleared even if the server is unreachable. */ }
@@ -169,7 +259,9 @@ const AdminAuth = {
       'record-payment.html',
       'bill-balances.html',
     ];
-    return allowed.includes(next.split('?')[0]) ? next : 'index.html';
+    const page = next.split('?')[0];
+    if (!allowed.includes(page)) return this.isStaff() ? this.staffHome : 'index.html';
+    return this.allowsPage(page) ? next : this.staffHome;
   },
   redirectToLogin(reason = '') {
     if (isPublicAuthPage) return;
@@ -387,6 +479,36 @@ if (document.readyState === 'loading') {
 }
 
 let adminPageVerified = false;
+// Staff see only their pages in the sidebar; html.role-staff hides admin-only controls.
+function applyRoleToPage(user) {
+  const apply = () => {
+    if (user?.role !== 'staff') return document.documentElement.classList.remove('role-staff');
+    document.documentElement.classList.add('role-staff');
+    document.querySelectorAll('.sidebar-menu a[href]').forEach((link) => {
+      const page = link.getAttribute('href').split(/[?#]/)[0];
+      const item = link.closest('li') || link;
+      item.hidden = !AdminAuth.staffPages.includes(page);
+    });
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', apply, { once: true });
+  else apply();
+}
+function enterOfflineSession(user, checkInBackground) {
+  if (!isPublicAuthPage && !AdminAuth.allowsPage(currentAuthPage, user)) {
+    location.replace(AdminAuth.staffHome);
+    return null;
+  }
+  applyRoleToPage(user);
+  AdminAuth.user = user;
+  AdminAuth.offline = true;
+  adminPageVerified = true;
+  if (checkInBackground) document.documentElement.classList.remove('auth-pending');
+  else {
+    initialSessionReady = true;
+    finishInitialLoading();
+  }
+  return user;
+}
 async function requireAdminSession({ background = false } = {}) {
   const checkInBackground = background && adminPageVerified && initialLoadingFinished;
   if (!isPublicAuthPage && !checkInBackground) document.documentElement.classList.add('auth-pending');
@@ -395,6 +517,9 @@ async function requireAdminSession({ background = false } = {}) {
     sessionStorage.removeItem('pwss-admin-session');
     const user = await AdminAuth.verifySession();
     if (!user && !isPublicAuthPage) {
+      // Unlocked offline on the sign-in page (no online session yet).
+      const offlineUser = sessionStorage.getItem('pwss-offline-unlocked') === '1' ? AdminAuth.offlineUser() : null;
+      if (offlineUser) return enterOfflineSession(offlineUser, checkInBackground);
       AdminAuth.redirectToLogin();
       return null;
     }
@@ -402,7 +527,12 @@ async function requireAdminSession({ background = false } = {}) {
       location.replace('settings.html#passwordSettingsPanel');
       return null;
     }
+    if (user && !isPublicAuthPage && !AdminAuth.allowsPage(currentAuthPage, user)) {
+      location.replace(AdminAuth.staffHome);
+      return null;
+    }
     adminPageVerified = Boolean(user);
+    applyRoleToPage(user);
     if (checkInBackground || isPublicAuthPage) {
       document.documentElement.classList.remove('auth-pending');
     } else {
@@ -412,6 +542,9 @@ async function requireAdminSession({ background = false } = {}) {
     return user;
   } catch (error) {
     if ([401, 403].includes(error.status)) AdminAuth.clear();
+    // No connection: keep working offline with the admin verified in the last 5 days.
+    const offlineUser = !error.status ? AdminAuth.offlineUser() : null;
+    if (offlineUser) return enterOfflineSession(offlineUser, checkInBackground);
     AdminAuth.sessionError = error.message;
     // A connection failure does not prove that the existing session is invalid.
     // Protected API requests continue to enforce authentication on the server.
@@ -443,7 +576,7 @@ AdminAuth.ready = requireAdminSession();
 
 window.addEventListener('storage', (event) => {
   if (event.key === 'pwss-admin-refresh-token' && !event.newValue) {
-    AdminAuth.clear();
+    AdminAuth.clear({ keepOffline: true });
     AdminAuth.redirectToLogin();
   }
 });

@@ -27,7 +27,7 @@ export async function readActivity(query) {
     const [rows] = await connection.query(
       `SELECT CAST(l.id AS CHAR) AS id, l.action,
       l.entity_type AS entityType, CAST(l.entity_id AS CHAR) AS entityId,
-      l.description AS details, COALESCE(u.username, 'Unavailable account') AS actor,
+      l.description AS details, COALESCE(NULLIF(u.full_name, ''), u.username, 'Unavailable account') AS actor,
       DATE_FORMAT(l.created_at, '%Y-%m-%dT%H:%i:%sZ') AS timestamp` +
         source +
         ' ORDER BY l.created_at DESC, l.id DESC LIMIT 10 OFFSET ?',

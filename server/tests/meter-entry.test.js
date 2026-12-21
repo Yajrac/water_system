@@ -109,3 +109,13 @@ test('stale reading, duplicate save, billed or ineligible meters reject without 
   assert.ok(failure.calls.includes('rollback'));
   assert.equal(failure.calls.at(-1), 'release');
 });
+
+test('an offline reading is accepted for the month it was recorded in', async () => {
+  // Recorded in an earlier month and synced after it ended.
+  const app = fixture({ old: true });
+  await app.service.save(body, '1', { month: '2000-01' });
+  assert.ok(app.calls.includes('commit'));
+  // Still refused for a different month.
+  const other = fixture({ old: true });
+  await assert.rejects(other.service.save(body, '1', { month: '2000-02' }), { statusCode: 409 });
+});

@@ -87,6 +87,8 @@ function renderCustomerProfile() {
     toggle.className =
       'btn ' + (WaterStore.isActive(customer) ? 'action-deactivate' : 'action-view');
     toggle.textContent = WaterStore.isActive(customer) ? 'Deactivate account' : 'Activate account';
+    // Account status changes are for admins.
+    toggle.setAttribute('data-admin-only', '');
 
     if (customer.serviceStatus === 'Installed') document.querySelector('.profile-actions').appendChild(toggle);
     else {

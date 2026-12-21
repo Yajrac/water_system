@@ -1,17 +1,73 @@
+// Offline: reads come from the copy saved on this computer (js/shared/offline.js) and
+// saves are queued; they reach the server when the internet is back.
+const customerOffline = {
+  available: () => typeof PWSSOffline !== 'undefined' && PWSSOffline.enabled(),
+  active() {
+    return this.available() && (AdminAuth.offline || !PWSSOffline.isOnline());
+  },
+  unreachable(error) {
+    return this.available() && !error?.status;
+  },
+  // Run online; fall back to the offline copy when the server cannot be reached.
+  async run(online, offline) {
+    if (!this.active()) {
+      try { return await online(); }
+      catch (error) { if (!this.unreachable(error)) throw error; }
+    }
+    return offline();
+  },
+};
+
 const CustomerAPI = {
   barangays: [],
   async loadBarangays() {
-    this.barangays = await AdminAPI.request('/barangays');
+    this.barangays = await customerOffline.run(
+      () => AdminAPI.request('/barangays'),
+      async () => (await PWSSOffline.getAll('barangays')).map((area) => ({ ...area, is_active: 1 })),
+    );
     return this.barangays;
   },
   list(filters = {}) {
     const query = new URLSearchParams(
       Object.entries(filters).filter(([, value]) => value !== '' && value !== undefined),
     );
-    return AdminAPI.request('/customers?' + query);
+    return customerOffline.run(() => AdminAPI.request('/customers?' + query), () => this.listOffline(filters));
+  },
+  // Same filters as the server list, applied to the saved copy.
+  async listOffline(filters) {
+    const search = String(filters.search || '').toLowerCase();
+    const status = filters.status || '';
+    const rows = (await PWSSOffline.getAll('customers')).filter((customer) => {
+      if (search && ![customer.name, customer.account, customer.submitterNumber]
+        .some((value) => String(value || '').toLowerCase().includes(search))) return false;
+      if (filters.barangayId && String(customer.barangayId) !== String(filters.barangayId)) return false;
+      if (filters.type && customer.customerType !== filters.type) return false;
+      const service = customer.serviceStatus || 'Pending';
+      if (status === 'inactive') return service === 'Installed' && customer.connectionStatus !== 'Active';
+      if (status === 'registered') return ['Approved', 'Installed'].includes(service);
+      if (status === 'installed') return service === 'Installed';
+      if (status === 'approved') return service === 'Approved';
+      if (status === 'pending') return service === 'Pending';
+      return true;
+    }).sort((a, b) => String(a.lastName).localeCompare(String(b.lastName)) ||
+      String(a.firstName).localeCompare(String(b.firstName)));
+    const limit = Number(filters.limit) || 10;
+    const page = Math.min(Math.max(1, Number(filters.page) || 1), Math.max(1, Math.ceil(rows.length / limit)));
+    return {
+      customers: rows.slice((page - 1) * limit, page * limit),
+      pagination: { page, limit, total: rows.length },
+      offline: true,
+    };
   },
   profile(id) {
-    return AdminAPI.request('/customers/' + encodeURIComponent(id));
+    return customerOffline.run(
+      () => AdminAPI.request('/customers/' + encodeURIComponent(id)),
+      async () => {
+        const customer = await PWSSOffline.get('customers', String(id));
+        if (!customer) throw new AdminApiError('This customer was not saved on this computer for offline use.', 0);
+        return { customer, bills: [] };
+      },
+    );
   },
   payload(input, password = '') {
     const keys = [
@@ -57,24 +113,31 @@ const CustomerAPI = {
   },
   async save(input, password, id = null) {
     const payload = this.payload(input, password);
+    if (customerOffline.active()) return this.saveOffline(input, payload, id);
     if (payload.firstName && payload.lastName && payload.contact && payload.address) {
-      const result = await AdminAPI.request('/customers/check-duplicate', {
-        method: 'POST',
-        body: {
-          ...Object.fromEntries(
-            [
-              'firstName',
-              'middleName',
-              'lastName',
-              'extensionName',
-              'contact',
-              'barangayId',
-              'address',
-            ].map((key) => [key, payload[key]]),
-          ),
-          ...(id ? { excludeId: id } : {}),
-        },
-      });
+      let result;
+      try {
+        result = await AdminAPI.request('/customers/check-duplicate', {
+          method: 'POST',
+          body: {
+            ...Object.fromEntries(
+              [
+                'firstName',
+                'middleName',
+                'lastName',
+                'extensionName',
+                'contact',
+                'barangayId',
+                'address',
+              ].map((key) => [key, payload[key]]),
+            ),
+            ...(id ? { excludeId: id } : {}),
+          },
+        });
+      } catch (error) {
+        if (customerOffline.unreachable(error)) return this.saveOffline(input, payload, id);
+        throw error;
+      }
       if (result.exists) {
         const accepted = await confirmAction(
           'Possible duplicate customer',
@@ -88,10 +151,60 @@ const CustomerAPI = {
         payload.duplicateReviewed = true;
       }
     }
-    return AdminAPI.request('/customers' + (id ? '/' + encodeURIComponent(id) : ''), {
-      method: id ? 'PUT' : 'POST',
-      body: payload,
-    });
+    try {
+      return await AdminAPI.request('/customers' + (id ? '/' + encodeURIComponent(id) : ''), {
+        method: id ? 'PUT' : 'POST',
+        body: payload,
+      });
+    } catch (error) {
+      if (customerOffline.unreachable(error)) return this.saveOffline(input, payload, id);
+      throw error;
+    }
+  },
+  // Queue a new or edited customer. Passwords are never kept on this computer, so a
+  // consumer app login cannot be created offline; set it up online afterwards.
+  async saveOffline(input, payload, id) {
+    const saved = id ? await PWSSOffline.get('customers', String(id)) : null;
+    delete payload.password;
+    if (!saved?.userId) delete payload.username;
+    const localId = id && String(id).startsWith('local-') ? String(id) : null;
+    const queue = await PWSSOffline.getAll('queue');
+    let opId;
+    if (!id || localId) {
+      // A customer added offline and edited again before syncing stays one new record.
+      const queued = localId && queue.find((op) => op.type === 'customer-create' && op.localId === localId);
+      if (queued) {
+        await PWSSOffline.put('queue', { ...queued, payload, recordedAt: new Date().toISOString() });
+        opId = queued.id;
+      } else {
+        const op = await PWSSOffline.enqueue('customer-create', payload);
+        opId = op.id;
+        await PWSSOffline.put('queue', { ...op, localId: 'local-' + op.id });
+      }
+    } else {
+      // Several offline edits of one customer stay one update, based on the revision
+      // the server knows, so they are not refused as conflicting with each other.
+      const queued = queue.find((op) => op.type === 'customer-update' && String(op.payload.id) === String(id));
+      const body = { ...payload, id: String(id), revision: queued ? queued.payload.revision : saved?.revision };
+      if (queued) await PWSSOffline.put('queue', { ...queued, payload: body, recordedAt: new Date().toISOString() });
+      else await PWSSOffline.enqueue('customer-update', body);
+    }
+    await PWSSOffline.countQueue();
+    const name = [input.firstName, input.middleName, input.lastName, input.extensionName].filter(Boolean).join(' ');
+    const record = {
+      ...(saved || {}),
+      ...input,
+      ...payload,
+      id: id ? String(id) : 'local-' + opId,
+      name,
+      barangay: this.barangays.find((area) => String(area.id) === payload.barangayId)?.name || input.barangay,
+      account: saved?.account || 'Assigned when synced',
+      submitterNumber: saved?.submitterNumber || 'Assigned when synced',
+      applicationNumber: saved?.applicationNumber || 'Assigned when synced',
+      pendingSync: true,
+    };
+    await PWSSOffline.put('customers', record);
+    return { ...record, offline: true };
   },
   changeStatus(customer, status, reason) {
     return AdminAPI.request('/customers/' + encodeURIComponent(customer.id) + '/status', {

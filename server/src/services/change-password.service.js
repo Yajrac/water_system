@@ -25,7 +25,7 @@ export async function changeOwnPassword(userId, body) {
       'SELECT password_hash, role, is_active, must_change_password FROM users WHERE id = ? FOR UPDATE',
       [userId],
     );
-    if (!user || Number(user.is_active) !== 1 || !['admin', 'consumer'].includes(user.role))
+    if (!user || Number(user.is_active) !== 1 || !['admin', 'staff', 'consumer'].includes(user.role))
       throw new AppError('Account is unavailable.', 403);
     if (!(await verifyPassword(user.password_hash, currentPassword)))
       throw new AppError('Current password is incorrect.', 400);

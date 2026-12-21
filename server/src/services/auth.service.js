@@ -29,7 +29,7 @@ export async function loginUser(username, password) {
   await checkLoginAttempt(pool, key, async () => {
     const matches = await verifyPassword(user?.password_hash || dummyHash, password);
     if (!user) return new AppError('Sorry, wrong username or account number.', 401, { field: 'username' });
-    if (Number(user.is_active) !== 1 || !['admin', 'consumer'].includes(user.role))
+    if (Number(user.is_active) !== 1 || !['admin', 'staff', 'consumer'].includes(user.role))
       return new AppError('This account is unavailable. Please contact the PWSS office.', 403);
     if (!matches) return new AppError('Sorry, wrong password.', 401, { field: 'password' });
     return null;
@@ -56,6 +56,7 @@ export async function loginUser(username, password) {
     user: {
       id: user.id,
       username: user.username,
+      fullName: user.full_name || '',
       role: user.role,
       mustChangePassword: Number(user.must_change_password) === 1,
     },
@@ -78,10 +79,10 @@ export async function renewAdminSession(token) {
   } catch {
     throw new AppError('Session expired. Please sign in again.', 401);
   }
-  if (!['admin-session', 'consumer-session'].includes(claims.purpose) || !/^[1-9]\d{0,19}$/.test(claims.sub || ''))
+  if (!['admin-session', 'staff-session', 'consumer-session'].includes(claims.purpose) || !/^[1-9]\d{0,19}$/.test(claims.sub || ''))
     throw new AppError('Invalid session.', 401);
   const user = await findUserById(claims.sub);
-  if (!user || !['admin', 'consumer'].includes(user.role) || claims.purpose !== user.role + '-session' || Number(user.is_active) !== 1 ||
+  if (!user || !['admin', 'staff', 'consumer'].includes(user.role) || claims.purpose !== user.role + '-session' || Number(user.is_active) !== 1 ||
       claims.version !== Number(user.auth_version || 0))
     throw new AppError('Session ended. Please sign in again.', 401);
   return {
@@ -90,6 +91,6 @@ export async function renewAdminSession(token) {
       issuer: authConfig.issuer, audience: authConfig.audience,
     }),
     refreshToken: signSession(user),
-    user: { id: String(user.id), username: user.username, role: user.role, mustChangePassword: Number(user.must_change_password) === 1 },
+    user: { id: String(user.id), username: user.username, fullName: user.full_name || '', role: user.role, mustChangePassword: Number(user.must_change_password) === 1 },
   };
 }

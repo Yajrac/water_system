@@ -287,6 +287,22 @@ logoutButton.addEventListener('click', async () => {
   if (logoutConfirming) return;
   logoutConfirming = true;
   try {
+    // Offline records must reach the server first; logging out would strand them.
+    if (typeof PWSSOffline !== 'undefined') {
+      let pending = await PWSSOffline.countQueue();
+      if (pending && PWSSOffline.isOnline()) {
+        await PWSSOffline.flush();
+        pending = await PWSSOffline.countQueue();
+      }
+      if (pending) {
+        await showNotice(
+          'Records not synced yet',
+          pending + (pending === 1 ? ' record' : ' records') +
+            ' saved offline still need to be sent to the server. Connect to the internet and wait until the status shows "All records synced", then log out.',
+        );
+        return;
+      }
+    }
     const accepted = await confirmAction(
       'Log out?',
       'Are you sure you want to log out?',

@@ -120,6 +120,7 @@ test('authentication exposes safe fields and uses current role instead of the to
     id: '1',
     username: 'sample',
     role: 'consumer',
+    fullName: '',
     mustChangePassword: false,
   });
   assert.equal(res.headers['Cache-Control'], 'no-store');

@@ -104,8 +104,9 @@ export async function saveEntry(details, consumer, actorId, existing, connection
   await connection.execute(
     `INSERT INTO activity_logs
     (actor_id, actor_role, action, entity_type, entity_id, description)
-    VALUES (?, 'admin', ?, 'meter_entry', ?, ?)`,
+    VALUES (?, (SELECT u.role FROM users u WHERE u.id = ?), ?, 'meter_entry', ?, ?)`,
     [
+      actorId,
       actorId,
       existing ? 'meter_entry.updated' : 'meter_entry.created',
       saved.id,

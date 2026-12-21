@@ -37,14 +37,16 @@ export function createMeterEntryService({ database = pool, model = entryModel } 
         entries: entries.map(entryView),
       };
     },
-    async save(body, actorId) {
+    // month: the billing month the reading belongs to. Offline readings use the month
+    // they were recorded in, even if they reach the server after it ended.
+    async save(body, actorId, { month = today().slice(0, 7) } = {}) {
       const details = validateMeterEntry(body);
       const connection = await database.getConnection();
       try {
         await connection.beginTransaction();
         const setup = await model.findSetup(details.setupId, connection, true);
         if (!setup) throw new AppError('Billing setup not found.', 404);
-        if (setup.month !== today().slice(0, 7) || Number(setup.active) !== 1)
+        if (setup.month !== month || Number(setup.active) !== 1)
           throw new AppError(
             'Select an active barangay setup for the current Philippine month.',
             409,

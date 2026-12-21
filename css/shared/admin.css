@@ -2953,3 +2953,128 @@ html body :is(.btn, a, button):focus-visible {
   outline: 3px solid var(--color-primary);
   outline-offset: 3px;
 }
+
+/* Offline recording status in the sidebar: Online / Offline / Syncing and pending records. */
+.sidebar-tools .offline-status {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border: 1px solid #2c5466;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 4%);
+  color: var(--sidebar-text);
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+.offline-status-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.offline-status-head strong {
+  color: var(--sidebar-text-active);
+  font-size: 0.82rem;
+}
+.offline-status-dot {
+  width: 9px;
+  height: 9px;
+  flex: none;
+  border-radius: 50%;
+  background: #34d399;
+  box-shadow: 0 0 0 3px rgb(52 211 153 / 20%);
+}
+.offline-status[data-state='offline'] {
+  border-color: #8a5a1c;
+  background: rgb(245 158 11 / 10%);
+}
+.offline-status[data-state='offline'] .offline-status-dot {
+  background: #f59e0b;
+  box-shadow: 0 0 0 3px rgb(245 158 11 / 22%);
+}
+.offline-status[data-state='syncing'] .offline-status-dot {
+  background: #38bdf8;
+  box-shadow: 0 0 0 3px rgb(56 189 248 / 22%);
+}
+.offline-status .offline-sync-now {
+  margin-top: 4px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid #45657a;
+  background: transparent;
+  color: var(--sidebar-text-active);
+  font-size: 0.78rem;
+}
+.sidebar-compact .offline-status small,
+.sidebar-compact .offline-status .offline-sync-now,
+.sidebar-compact .offline-status-head strong {
+  display: none;
+}
+.sidebar-compact .sidebar-tools .offline-status {
+  justify-items: center;
+  padding: 10px 0;
+}
+/* Offline records dialog (opened from the sidebar status). */
+.offline-center {
+  width: min(620px, 94vw);
+}
+.offline-center-body {
+  max-height: 60vh;
+  overflow-y: auto;
+}
+.offline-center-body h3 {
+  margin: 16px 0 8px;
+  font-size: 0.95rem;
+  color: var(--color-ink);
+}
+.offline-center-empty {
+  margin: 0;
+  font-size: 0.85rem;
+}
+.offline-center-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.offline-center-list li {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  font-size: 0.85rem;
+}
+.offline-center-list strong {
+  color: var(--color-ink);
+}
+.offline-center-list span {
+  color: var(--color-ink-muted);
+  overflow-wrap: anywhere;
+}
+.offline-center-list em {
+  color: #b45309;
+  font-style: normal;
+  font-weight: 600;
+}
+.offline-center-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+.offline-center-actions .btn {
+  min-height: 34px;
+  padding: 4px 14px;
+}
+.offline-center-actions .offline-discard {
+  color: #b42318;
+  border-color: #f2b8b5;
+}
+/* Staff accounts: admin-only controls are hidden (the server refuses them too). */
+html.role-staff [data-admin-only] {
+  display: none !important;
+}
+.staff-form {
+  margin-bottom: 18px;
+}

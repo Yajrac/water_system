@@ -1,5 +1,5 @@
 // Read audit records from the API; never substitute browser history.
-function setupActivityTable({ searchId, dateId, rowsId, pagerId, clearId, consumer }) {
+function setupActivityTable({ searchId, dateId, rowsId, pagerId, clearId, role, actorLabel }) {
   const search = document.getElementById(searchId);
   const date = document.getElementById(dateId);
   const body = document.getElementById(rowsId);
@@ -22,7 +22,7 @@ function setupActivityTable({ searchId, dateId, rowsId, pagerId, clearId, consum
     const request = ++version;
     pending();
     const query = new URLSearchParams({
-      role: consumer ? 'consumer' : 'admin',
+      role,
       page: pager.page,
       search: search.value.trim(),
       date: date.value,
@@ -53,7 +53,7 @@ function setupActivityTable({ searchId, dateId, rowsId, pagerId, clearId, consum
               'Action',
               'Account / record',
               'Details',
-              consumer ? 'Consumer' : 'Admin',
+              actorLabel,
             ][index],
           ),
         );
@@ -105,9 +105,11 @@ function setupActivityTable({ searchId, dateId, rowsId, pagerId, clearId, consum
     render();
   });
   AdminAuth.ready.then((user) => {
-    if (user && !user.mustChangePassword) render();
+    // Logs are for admins; staff only change their password on this page.
+    if (user?.role === 'admin' && !user.mustChangePassword) render();
   });
   document.addEventListener('admin:refresh-content', (event) => {
+    if (AdminAuth.user?.role !== 'admin') return;
     clearTimeout(timer);
     event.detail.tasks.push(render());
   });
@@ -118,7 +120,8 @@ setupActivityTable({
   rowsId: 'activityRows',
   pagerId: 'activityPagination',
   clearId: 'clearActivityFilters',
-  consumer: false,
+  role: 'admin',
+  actorLabel: 'Admin',
 });
 setupActivityTable({
   searchId: 'consumerActivitySearch',
@@ -126,5 +129,15 @@ setupActivityTable({
   rowsId: 'consumerActivityRows',
   pagerId: 'consumerActivityPagination',
   clearId: 'clearConsumerActivityFilters',
-  consumer: true,
+  role: 'consumer',
+  actorLabel: 'Consumer',
+});
+setupActivityTable({
+  searchId: 'staffActivitySearch',
+  dateId: 'staffActivityDate',
+  rowsId: 'staffActivityRows',
+  pagerId: 'staffActivityPagination',
+  clearId: 'clearStaffActivityFilters',
+  role: 'staff',
+  actorLabel: 'Staff',
 });

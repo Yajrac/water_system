@@ -6,6 +6,7 @@ export async function findUserByLogin(username) {
       SELECT
         id,
         username,
+        full_name,
         password_hash,
         role,
         is_active,
@@ -68,6 +69,7 @@ export async function findUserById(id) {
       SELECT
         id,
         username,
+        full_name,
         role,
         is_active,
         must_change_password,

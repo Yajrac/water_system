@@ -47,8 +47,81 @@ export async function insertPayment(details, actorId, connection) {
   const [[row]] = await connection.execute('SELECT CAST(LAST_INSERT_ID() AS CHAR) AS id');
   await connection.execute(
     `INSERT INTO activity_logs (actor_id, actor_role, action, entity_type, entity_id, description)
-    VALUES (?, 'admin', 'payment.recorded', 'payment', ?, ?)`,
-    [actorId, row.id, receipt + ' | bill ' + details.billId + ' | amount ' + details.amount],
+    VALUES (?, (SELECT u.role FROM users u WHERE u.id = ?), 'payment.recorded', 'payment', ?, ?)`,
+    [actorId, actorId, row.id, receipt + ' | bill ' + details.billId + ' | amount ' + details.amount],
+  );
+  return row.id;
+}
+
+// ---------- Offline payments (synced later, dated when they were received) ----------
+export async function lockBillForOffline(id, connection) {
+  const [rows] = await connection.execute(
+    `SELECT id, CAST(total_amount AS CHAR) AS total, CAST(late_fee AS CHAR) AS late,
+      DATE_FORMAT(due_date, '%Y-%m-%d') AS due, DATE_FORMAT(generated_on, '%Y-%m-%d') AS generatedOn
+    FROM bills WHERE id = ? FOR UPDATE`,
+    [id],
+  );
+  return rows[0];
+}
+// Automatic late fees assessed after the payment day (they did not see this payment).
+export async function lateEventsAfter(billId, day, connection) {
+  const [rows] = await connection.execute(
+    `SELECT DATE_FORMAT(assessed_on, '%Y-%m-%d') AS day, CAST(amount AS CHAR) AS amount
+    FROM bill_late_fee_events WHERE bill_id = ? AND assessed_on > ? ORDER BY assessed_on FOR UPDATE`,
+    [billId, day],
+  );
+  return rows;
+}
+export async function removeLateEventsAfter(billId, day, connection) {
+  await connection.execute('DELETE FROM bill_late_fee_events WHERE bill_id = ? AND assessed_on > ?', [billId, day]);
+}
+export async function paymentsForBill(billId, connection) {
+  const [rows] = await connection.execute(
+    `SELECT CAST(amount AS CHAR) AS amount,
+      DATE_FORMAT(CONVERT_TZ(paid_at, '+00:00', '+08:00'), '%Y-%m-%d') AS day
+    FROM payments WHERE bill_id = ? ORDER BY id`,
+    [billId],
+  );
+  return rows;
+}
+export async function addLateEvents(billId, events, connection) {
+  for (const event of events)
+    await connection.execute(
+      'INSERT INTO bill_late_fee_events (bill_id, assessed_on, balance_before, amount) VALUES (?, ?, ?, ?)',
+      [billId, event.day, event.balance, event.amount],
+    );
+}
+export async function setBillLateFee(billId, { late, total, next }, connection) {
+  await connection.execute(
+    'UPDATE bills SET late_fee = ?, total_amount = ?, late_fee_next_on = ? WHERE id = ?',
+    [late, total, next, billId],
+  );
+}
+export async function insertOfflinePayment(details, actorId, offline, connection) {
+  await connection.execute(
+    `INSERT INTO payments (bill_id, collected_by, receipt_number, request_key, amount,
+    payment_method, reference_number, remarks, recorded_offline, paid_at, bill_total_at_payment, bill_late_fee_at_payment)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
+    [
+      details.billId,
+      actorId,
+      offline.receipt,
+      details.requestKey,
+      details.amount,
+      details.method,
+      details.reference || null,
+      details.remarks || null,
+      offline.paidAt,
+      offline.totalAtPaid,
+      offline.lateAtPaid,
+    ],
+  );
+  const [[row]] = await connection.execute('SELECT CAST(LAST_INSERT_ID() AS CHAR) AS id');
+  await connection.execute(
+    `INSERT INTO activity_logs (actor_id, actor_role, action, entity_type, entity_id, description)
+    VALUES (?, (SELECT u.role FROM users u WHERE u.id = ?), 'payment.recorded', 'payment', ?, ?)`,
+    [actorId, actorId, row.id, offline.receipt + ' | bill ' + details.billId + ' | amount ' + details.amount +
+      ' | recorded offline on ' + offline.paidAt + ' UTC'],
   );
   return row.id;
 }
@@ -60,7 +133,7 @@ export async function getReceipt(id, connection = pool) {
     COALESCE(p.reference_number, '') AS reference, COALESCE(p.remarks, '') AS remarks,
     DATE_FORMAT(p.paid_at, '%Y-%m-%dT%H:%i:%sZ') AS createdAt,
     DATE_FORMAT(CONVERT_TZ(p.paid_at, '+00:00', '+08:00'), '%Y-%m-%d') AS date,
-    u.username AS collectedBy, c.account_number AS account, c.submitter_number AS submitterNumber,
+    COALESCE(NULLIF(u.full_name, ''), u.username) AS collectedBy, c.account_number AS account, c.submitter_number AS submitterNumber,
     CONCAT_WS(' ', c.first_name, NULLIF(c.middle_name, ''), c.last_name, NULLIF(c.extension_name, '')) AS name,
     c.purok AS address, c.street, br.name AS barangay, b.bill_number AS billNumber,
     DATE_FORMAT(b.billing_month, '%Y-%m') AS cycle, DATE_FORMAT(b.due_date, '%Y-%m-%d') AS due,

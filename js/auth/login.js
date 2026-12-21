@@ -57,7 +57,9 @@ AdminAuth.ready.then((user) => {
       ? 'Your session has expired. Please sign in again.'
       : reason === 'unavailable'
         ? 'Cannot verify your session. Check the server connection and sign in again.'
-        : '');
+        : reason === 'sync'
+          ? 'The internet is back. Sign in to sync the records you saved offline.'
+          : '');
   loginBusy = false;
   setLoginProgress(false, 'Sign in');
 });
@@ -69,14 +71,27 @@ loginForm.addEventListener('submit', async (event) => {
   setLoginProgress(true, 'Signing in...');
   loginForm.setAttribute('aria-busy', 'true');
   loginMessage.textContent = '';
+  const username = loginForm.elements.username.value.trim();
+  const password = loginForm.elements.password.value;
   try {
-    const username = loginForm.elements.username.value.trim();
-    const password = loginForm.elements.password.value;
     await AdminAuth.login(username, password);
     loginForm.elements.password.value = '';
     location.replace(AdminAuth.destination());
   } catch (error) {
-    loginMessage.textContent = error.message;
+    let message = error.message;
+    // No connection to the server: sign in offline with the password saved at the
+    // last online sign-in on this computer (within the offline window).
+    if (!error.status) {
+      try {
+        await AdminAuth.unlockOffline(username, password);
+        loginForm.elements.password.value = '';
+        location.replace(AdminAuth.destination());
+        return;
+      } catch (offlineError) {
+        message = offlineError.message;
+      }
+    }
+    loginMessage.textContent = message;
     loginMessage.focus();
   } finally {
     loginBusy = false;

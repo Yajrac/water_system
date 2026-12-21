@@ -10,10 +10,11 @@ import { requireRole } from '../middleware/require-role.js';
 
 const router = Router();
 
-router.use(authenticate, requireRole('admin'));
+// Staff read the barangay list; registering and unregistering are for admins.
+router.use(authenticate, requireRole('admin', 'staff'));
 
 router.get('/', listBarangays);
-router.post('/', registerBarangay);
-router.delete('/:id', unregisterBarangay);
+router.post('/', requireRole('admin'), registerBarangay);
+router.delete('/:id', requireRole('admin'), unregisterBarangay);
 
 export default router;

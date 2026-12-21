@@ -8,6 +8,33 @@ let cashierBills = [],
 let cashierTimer;
 let openingVersion = 0;
 const cashierCustomer = new URLSearchParams(location.search).get('customer') || '';
+
+// ---------- Offline ----------
+// Without internet the page lists unpaid bills from the copy saved on this computer
+// (js/shared/offline.js), and payments are queued with their final receipt number.
+const offlineAvailable = () => typeof PWSSOffline !== 'undefined' && PWSSOffline.enabled();
+const workingOffline = () => offlineAvailable() && (AdminAuth.offline || !PWSSOffline.isOnline());
+const unreachable = (error) => offlineAvailable() && !error?.status;
+async function offlineNote(show) {
+  if (!show) return AdminUI.message('');
+  const meta = await PWSSOffline.get('meta', 'snapshot').catch(() => null);
+  const saved = meta?.at
+    ? new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Manila' }).format(new Date(meta.at))
+    : 'your last online sign-in';
+  AdminUI.message('Offline: showing unpaid bills saved on ' + saved +
+    '. Payments you record now are sent to the server when the internet is back.');
+}
+// Official receipt number made on this computer, in the server's format and dated
+// in Philippine time; the server keeps it, so the printed receipt stays valid.
+function offlineReceiptNumber() {
+  const day = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10).replaceAll('-', '');
+  const random = [...crypto.getRandomValues(new Uint8Array(10))]
+    .map((byte) => byte.toString(16).padStart(2, '0')).join('').toUpperCase();
+  return 'OR-' + day + '-' + random;
+}
+const cents = (value) => Math.round(Number(value) * 100);
+const fromCents = (value) => (value / 100).toFixed(2);
+
 function fillCashierDetails(id, rows) {
   const container = document.getElementById(id);
   container.replaceChildren();
@@ -21,10 +48,49 @@ function fillCashierDetails(id, rows) {
     container.appendChild(group);
   }
 }
+function drawCashierRows(body) {
+  body.replaceChildren();
+  for (const bill of cashierBills) {
+    const row = body.insertRow();
+    // Account as a tag, short barangay name, billing month as "Oct 2026".
+    const accountCell = AdminUI.cell(row, '', 'Submitter / account no.');
+    const accountTag = document.createElement('span');
+    accountTag.className = 'payment-receipt-tag';
+    accountTag.textContent = bill.submitterNumber || bill.account;
+    accountCell.appendChild(accountTag);
+    AdminUI.cell(row, bill.name, 'Full name').className = 'cashier-name';
+    AdminUI.cell(row, globalThis.barangayLabel?.(bill.barangay) ?? bill.barangay, 'Barangay');
+    AdminUI.cell(row, /^\d{4}-\d{2}$/.test(String(bill.cycle))
+      ? new Intl.DateTimeFormat('en', { month: 'short', year: 'numeric', timeZone: 'UTC' })
+        .format(new Date(bill.cycle + '-01T00:00:00Z'))
+      : bill.cycle, 'Billing month');
+    const actions = AdminUI.cell(row, '', 'Action');
+    AdminUI.button(actions, 'Process payment', () => openCashierBill(bill.id));
+  }
+  AdminUI.empty(body, 5, 'No unpaid bills match your search.');
+}
+async function renderOfflineRegistry(version, body) {
+  const search = document.getElementById('cashierSearch').value.trim().toLowerCase();
+  const barangayId = document.getElementById('cashierBarangay').value;
+  const rows = (await PWSSOffline.getAll('bills'))
+    .filter((bill) => cents(bill.balance) > 0)
+    .filter((bill) => !barangayId || String(bill.barangayId) === barangayId)
+    .filter((bill) => !cashierCustomer || String(bill.customerId) === cashierCustomer)
+    .filter((bill) => !search || [bill.name, bill.account, bill.billNumber, bill.submitterNumber]
+      .some((value) => String(value || '').toLowerCase().includes(search)))
+    .sort((a, b) => String(b.generatedOn).localeCompare(String(a.generatedOn)) || Number(b.id) - Number(a.id));
+  if (version !== cashierVersion) return;
+  cashierPager.update(rows.length);
+  const start = (cashierPager.page - 1) * cashierPager.size;
+  cashierBills = rows.slice(start, start + cashierPager.size);
+  drawCashierRows(body);
+  await offlineNote(true);
+}
 async function renderCashierRegistry() {
   const version = ++cashierVersion;
   const body = document.getElementById('cashierRows');
   if (!body.children.length) AdminUI.loading(body, 5, 'Loading unpaid bills...');
+  if (workingOffline()) return renderOfflineRegistry(version, body);
   try {
     const query = new URLSearchParams({
       page: cashierPager.page,
@@ -39,40 +105,33 @@ async function renderCashierRegistry() {
     cashierBills = data.bills;
     cashierPager.page = data.pagination.page;
     cashierPager.update(data.pagination.total);
-    body.replaceChildren();
-    for (const bill of cashierBills) {
-      const row = body.insertRow();
-      // Account as a tag, short barangay name, billing month as "Oct 2026".
-      const accountCell = AdminUI.cell(row, '', 'Submitter / account no.');
-      const accountTag = document.createElement('span');
-      accountTag.className = 'payment-receipt-tag';
-      accountTag.textContent = bill.submitterNumber || bill.account;
-      accountCell.appendChild(accountTag);
-      AdminUI.cell(row, bill.name, 'Full name').className = 'cashier-name';
-      AdminUI.cell(row, globalThis.barangayLabel?.(bill.barangay) ?? bill.barangay, 'Barangay');
-      AdminUI.cell(row, /^\d{4}-\d{2}$/.test(String(bill.cycle))
-        ? new Intl.DateTimeFormat('en', { month: 'short', year: 'numeric', timeZone: 'UTC' })
-          .format(new Date(bill.cycle + '-01T00:00:00Z'))
-        : bill.cycle, 'Billing month');
-      const actions = AdminUI.cell(row, '', 'Action');
-      AdminUI.button(actions, 'Process payment', () => openCashierBill(bill.id));
-    }
-    AdminUI.empty(body, 5, 'No unpaid bills match your search.');
+    drawCashierRows(body);
+    if (offlineAvailable()) await offlineNote(false);
   } catch (error) {
     if (version !== cashierVersion) return;
+    if (unreachable(error)) return renderOfflineRegistry(version, body);
     body.replaceChildren();
     AdminUI.empty(body, 5, error.message);
     cashierPager.update(0);
   }
 }
+async function findBill(id) {
+  if (!workingOffline()) {
+    try {
+      const data = await AdminAPI.request('/bills?' + new URLSearchParams({ billId: id, status: 'outstanding' }));
+      return data.bills[0];
+    } catch (error) {
+      if (!unreachable(error)) throw error;
+    }
+  }
+  const bill = await PWSSOffline.get('bills', String(id));
+  return bill && cents(bill.balance) > 0 ? bill : null;
+}
 async function openCashierBill(id) {
   if (paying) return;
   const version = ++openingVersion;
   try {
-    const data = await AdminAPI.request(
-      '/bills?' + new URLSearchParams({ billId: id, status: 'outstanding' }),
-    );
-    const bill = data.bills[0];
+    const bill = await findBill(id);
     if (version !== openingVersion || paying) return;
     if (!bill)
       return showNotice('Bill no longer unpaid', 'Reload the list to see the latest bills.');
@@ -150,6 +209,32 @@ for (const id of ['cashierSearch', 'cashierBarangay'])
     clearTimeout(cashierTimer);
     cashierTimer = setTimeout(renderCashierRegistry, id === 'cashierSearch' ? 250 : 0);
   });
+
+// Queue the payment for the server and lower the saved balance so it is not collected twice.
+async function savePaymentOffline(body, bill, preview) {
+  const receipt = offlineReceiptNumber();
+  await PWSSOffline.enqueue('payment', {
+    billId: bill.id,
+    amount: body.amount,
+    expectedBalance: body.expectedBalance,
+    method: body.method,
+    reference: body.reference,
+    remarks: body.remarks,
+    receipt,
+  }, { id: body.requestKey });
+  const left = cents(bill.balance) - cents(body.amount);
+  await PWSSOffline.put('bills', { ...bill, balance: fromCents(Math.max(0, left)) });
+  return {
+    payment: {
+      ...preview,
+      receipt,
+      createdAt: new Date().toISOString(),
+      collectedBy: AdminAuth.user?.fullName || AdminAuth.user?.username || '',
+    },
+    customer: bill,
+    office: { name: 'PIO DURAN WATER SUPPLY SYSTEM' },
+  };
+}
 paymentForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   if (paying || !selectedBill) return;
@@ -157,6 +242,7 @@ paymentForm.addEventListener('submit', async (event) => {
   if (document.getElementById('recordPaymentButton').disabled || !paymentForm.checkValidity())
     return paymentForm.reportValidity();
   const bill = selectedBill;
+  // Doubles as the offline record id, so a payment is saved once even if it is sent twice.
   requestKey ||= crypto.randomUUID();
   const body = {
     billId: bill.id,
@@ -186,7 +272,7 @@ paymentForm.addEventListener('submit', async (event) => {
   const amount = Number(body.amount),
     before = Number(bill.balance);
   const preview = {
-    receipt: 'Assigned on save',
+    receipt: workingOffline() ? 'Assigned on save (offline)' : 'Assigned on save',
     amount,
     method: body.method,
     reference: body.reference,
@@ -211,8 +297,17 @@ paymentForm.addEventListener('submit', async (event) => {
       bill,
       numericBill,
       { name: 'PIO DURAN WATER SUPPLY SYSTEM' },
-      async () =>
-        PaymentAPI.receiptData(await AdminAPI.request('/payments', { method: 'POST', body })),
+      async () => {
+        if (workingOffline()) return savePaymentOffline(body, bill, preview);
+        try {
+          return PaymentAPI.receiptData(await AdminAPI.request('/payments', { method: 'POST', body }));
+        } catch (error) {
+          // Connection lost while saving: queue it. The same id means the server
+          // keeps only one copy if the first attempt did arrive.
+          if (unreachable(error)) return savePaymentOffline(body, bill, preview);
+          throw error;
+        }
+      },
     );
     if (saved) {
       paying = false;
@@ -224,14 +319,25 @@ paymentForm.addEventListener('submit', async (event) => {
     updateCashierValidation();
   }
 });
+
+async function loadBarangayFilter() {
+  let areas = [];
+  try {
+    areas = workingOffline() ? await PWSSOffline.getAll('barangays') : await AdminAPI.request('/barangays');
+  } catch (error) {
+    if (!unreachable(error)) return AdminUI.message(error.message);
+    areas = await PWSSOffline.getAll('barangays');
+  }
+  for (const area of areas)
+    document.getElementById('cashierBarangay').add(new Option(globalThis.barangayLabel?.(area.name) ?? area.name, String(area.id)));
+}
 AdminAuth.ready.then(async (user) => {
   if (!user) return;
-  try {
-    const areas = await AdminAPI.request('/barangays');
-    for (const area of areas)
-      document.getElementById('cashierBarangay').add(new Option(globalThis.barangayLabel?.(area.name) ?? area.name, String(area.id)));
-  } catch (error) {
-    AdminUI.message(error.message);
-  }
+  await loadBarangayFilter();
   await renderCashierRegistry();
 });
+// Refresh the list after queued payments reach the server or the connection changes.
+if (typeof window !== 'undefined') for (const name of ['pwss:offline-synced', 'pwss:connection'])
+  window.addEventListener(name, () => {
+    if (!paying && !document.getElementById('cashierRegistry').hidden) renderCashierRegistry();
+  });

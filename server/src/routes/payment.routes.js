@@ -4,7 +4,7 @@ import { authenticate } from '../middleware/authenticate.js';
 import { requireRole } from '../middleware/require-role.js';
 import { listPayments, showReceipt, recordPayment } from '../controllers/payment.controller.js';
 const router = Router();
-router.use(authenticate, requireRole('admin'), syncLateFees);
+router.use(authenticate, requireRole('admin', 'staff'), syncLateFees);
 router.get('/', listPayments);
 router.get('/:id', showReceipt);
 router.post('/', recordPayment);

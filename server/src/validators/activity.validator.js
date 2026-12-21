@@ -4,7 +4,7 @@ import { AppError } from '../utils/app-error.js';
 export function activityFilters(query) {
   const paging = validateCustomerQuery({ page: query.page, search: query.search });
   const role = query.role || 'admin';
-  if (!['admin', 'consumer'].includes(role)) throw new AppError('Choose a valid log type.', 400);
+  if (!['admin', 'staff', 'consumer'].includes(role)) throw new AppError('Choose a valid log type.', 400);
   const date = query.date || '';
   if (
     typeof date !== 'string' ||

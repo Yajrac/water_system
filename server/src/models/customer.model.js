@@ -53,6 +53,12 @@ export async function findCustomer(id, connection = pool, lock = false) {
   return rows[0] || null;
 }
 
+// Every customer with all form fields, for the offline copy kept by the admin website.
+export async function listAllCustomerRows(connection = pool) {
+  const [rows] = await connection.query('SELECT ' + projection + joins + ' ORDER BY c.last_name, c.first_name, c.id');
+  return rows;
+}
+
 export async function listCustomers(filters) {
   const conditions = [],
     values = [];
@@ -218,8 +224,8 @@ export async function logActivity(connection, actorId, action, customerId, descr
   await connection.execute(
     `INSERT INTO activity_logs
     (actor_id, actor_role, action, entity_type, entity_id, description)
-    VALUES (?, 'admin', ?, 'customer', ?, ?)`,
-    [actorId, action, customerId, description],
+    VALUES (?, (SELECT u.role FROM users u WHERE u.id = ?), ?, 'customer', ?, ?)`,
+    [actorId, actorId, action, customerId, description],
   );
 }
 export async function logConnection(connection, id, actorId, previousStatus, newStatus, reason) {

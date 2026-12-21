@@ -201,6 +201,13 @@ async function checkCustomerIdentity() {
     return true;
   } catch (error) {
     if (version !== identityVersion) return false;
+    // Offline: the server checks for duplicates when the record syncs.
+    if (!error.status && typeof PWSSOffline !== 'undefined' && PWSSOffline.enabled()) {
+      message.textContent = 'Offline: possible duplicates are checked when this record is sent to the server.';
+      message.style.color = '';
+      nextCustomerStep.disabled = false;
+      return true;
+    }
     message.textContent = 'Could not check customer: ' + error.message + ' Try Next again.';
     nextCustomerStep.disabled = false;
     return false;
