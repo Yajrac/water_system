@@ -46,7 +46,12 @@ self.addEventListener('fetch', (event) => {
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);
     try {
-      const response = await withTimeout(fetch(request));
+      // Same-site files are always checked with the server (cheap with ETags), so an
+      // old copy in the browser's HTTP cache is never used after an update.
+      // (A page navigation cannot be copied with options, so it is fetched by its URL.)
+      const response = await withTimeout(!sameSite ? fetch(request)
+        : request.mode === 'navigate' ? fetch(request.url, { cache: 'no-cache', credentials: 'same-origin' })
+          : fetch(request, { cache: 'no-cache' }));
       if (response.ok || response.type === 'opaque') {
         const key = request.mode === 'navigate' ? url.origin + url.pathname : request;
         await cache.put(key, response.clone());
