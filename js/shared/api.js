@@ -18,6 +18,11 @@ const AdminAPI = {
     if (!path.startsWith('/') || path.startsWith('//')) {
       throw new Error('API paths must start with a single slash.');
     }
+    // No network at all (Wi-Fi off): fail at once instead of waiting for a timeout,
+    // so staff switch to offline mode and admins see the message right away.
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      throw new AdminApiError('No internet connection. Check your connection and try again.');
+    }
     if (authenticated && typeof AdminAuth !== 'undefined' && !AdminAuth.checkIdle()) {
       throw new AdminApiError('Session ended after 8 hours of inactivity.', 401);
     }
