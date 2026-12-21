@@ -123,6 +123,7 @@ const AdminAuth = {
     localStorage.removeItem('pwss-admin-refresh-token');
     sessionStorage.removeItem('pwss-admin-session');
     sessionStorage.removeItem('pwss-offline-unlocked');
+    localStorage.removeItem('pwss-admin-role');
     if (!keepOffline) for (const key of this.offlineKeys) localStorage.removeItem(key);
     this.user = null;
     this.offline = false;
@@ -273,6 +274,11 @@ const AdminAuth = {
 };
 
 const currentAuthPage = location.pathname.split('/').pop();
+// The last signed-in role is applied before the page is drawn, so a staff member
+// never sees the admin menu flash while the session is being checked.
+try {
+  if (localStorage.getItem('pwss-admin-role') === 'staff') document.documentElement.classList.add('role-staff');
+} catch { /* storage unavailable: the role is applied after verification */ }
 const isPublicAuthPage = currentAuthPage === 'login.html';
 let initialRequests = 0;
 let initialSessionReady = false;
@@ -481,6 +487,9 @@ if (document.readyState === 'loading') {
 let adminPageVerified = false;
 // Staff see only their pages in the sidebar; html.role-staff hides admin-only controls.
 function applyRoleToPage(user) {
+  try {
+    if (user?.role) localStorage.setItem('pwss-admin-role', user.role);
+  } catch { /* storage unavailable */ }
   const apply = () => {
     if (user?.role !== 'staff') return document.documentElement.classList.remove('role-staff');
     document.documentElement.classList.add('role-staff');

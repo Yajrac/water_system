@@ -3100,3 +3100,13 @@ html.role-staff [data-admin-only] {
   font: inherit;
   font-weight: 400;
 }
+/* Staff menu: admin-only pages are hidden from the first paint (auth.js marks the
+   page as role-staff from the last sign-in before the sidebar is drawn). */
+html.role-staff .sidebar-menu li:has(> a[href="index.html"]),
+html.role-staff .sidebar-menu li:has(> a[href="barangays.html"]),
+html.role-staff .sidebar-menu li:has(> a[href="broadcast.html"]),
+html.role-staff .sidebar-menu li:has(> a[href="disconnected.html"]),
+html.role-staff .sidebar-menu li:has(> a[href="feedback.html"]),
+html.role-staff .sidebar-menu li:has(> a[href="reports.html"]) {
+  display: none;
+}
