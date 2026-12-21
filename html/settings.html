@@ -328,7 +328,7 @@
               <form id="staffForm" class="admin-form staff-form" novalidate>
                 <label>Full name<input name="fullName" autocomplete="off" required minlength="2" maxlength="120" placeholder="Juan Dela Cruz" /></label>
                 <label>Username<input name="username" autocomplete="off" required minlength="3" maxlength="40" pattern="[A-Za-z0-9._-]{3,40}" placeholder="juan.delacruz" /></label>
-                <label>Temporary password<input name="password" type="password" autocomplete="new-password" required minlength="8" maxlength="128" /></label>
+                <label>Temporary password<input name="password" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" required minlength="8" maxlength="128" placeholder="At least 8 characters" /></label>
                 <div class="wide"><button type="submit" class="btn btn-primary"><i class="bi bi-person-plus" aria-hidden="true"></i> Add staff</button></div>
               </form>
               <p id="staffMessage" role="status"></p>

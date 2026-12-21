@@ -8,12 +8,17 @@
 
   function passwordField(labelText) {
     const section = document.createElement('section');
-    section.className = 'service-reason-field';
+    section.className = 'staff-password-field';
     const label = document.createElement('label');
     label.textContent = labelText;
+    // A temporary password the admin reads out to the staff member: shown as text,
+    // and kept out of the browser's saved passwords.
     const input = document.createElement('input');
-    input.type = 'password';
-    input.autocomplete = 'new-password';
+    input.type = 'text';
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    input.setAttribute('autocapitalize', 'off');
+    input.placeholder = 'At least 8 characters';
     input.minLength = 8;
     input.maxLength = 128;
     input.required = true;
