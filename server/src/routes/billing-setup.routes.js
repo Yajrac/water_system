@@ -4,8 +4,8 @@ import { requireRole } from '../middleware/require-role.js';
 import { listBillingSetups, saveBillingSetup } from '../controllers/billing-setup.controller.js';
 
 const router = Router();
-// Staff read this month's setups to record meter readings; admins set them up.
+// Admins and staff set up this month's billing (online); generating bills stays with admins.
 router.use(authenticate, requireRole('admin', 'staff'));
 router.get('/', listBillingSetups);
-router.put('/', requireRole('admin'), saveBillingSetup);
+router.put('/', saveBillingSetup);
 export default router;

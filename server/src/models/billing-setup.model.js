@@ -62,8 +62,9 @@ export async function logSetup(id, details, actorId, updated, connection) {
   await connection.execute(
     `INSERT INTO activity_logs
     (actor_id, actor_role, action, entity_type, entity_id, description)
-    VALUES (?, 'admin', ?, 'billing_setup', ?, ?)`,
+    VALUES (?, (SELECT u.role FROM users u WHERE u.id = ?), ?, 'billing_setup', ?, ?)`,
     [
+      actorId,
       actorId,
       updated ? 'billing_setup.updated' : 'billing_setup.created',
       id,

@@ -9,12 +9,14 @@
   const unreachable = (error) => offlineAvailable && !error?.status;
   const offlineText = 'Offline: readings are saved on this computer and sent to the server when the internet is back.';
   let offlineMode = false;
-  // Staff record readings only: billing setups and bill generation are done by an admin.
+  // Admins and staff set up billing online; offline, a saved setup can only be picked.
+  // Generating bills is for admins.
   const staff = AdminAuth.isStaff?.() === true;
-  const pickOnly = () => offlineMode || staff;
-  const needsInternet = (what) => staff
-    ? showNotice('Admin needed', what + ' is done by an admin. Ask an admin, then reload this page.')
-    : showNotice('Internet needed', what + ' needs an internet connection. Meter readings can still be saved offline.');
+  const pickOnly = () => offlineMode;
+  const needsInternet = (what) =>
+    showNotice('Internet needed', what + ' needs an internet connection. Meter readings can still be saved offline.');
+  const adminOnly = (what) =>
+    showNotice('Admin needed', what + ' is done by an admin. Ask an admin once the readings are complete.');
   // Entry status text plus a tone for its pill: saved, unsaved, busy or error.
   const setEntryStatus = (text) => {
     const node = get('ledgerEntryStatus');
@@ -341,12 +343,12 @@
     get('ledgerSetupDue').min = WaterStore.today();
     get('ledgerSetupDue').value = setup?.due || (endOfMonth >= WaterStore.today() ? endOfMonth : WaterStore.today());
     get('ledgerSetupRate').value = setup?.rate || '';
-    // Staff (and offline) only choose a barangay; its due date and rate are set by an admin.
+    // Offline, a barangay is only chosen; its due date and rate are changed online.
     for (const id of ['ledgerSetupDue', 'ledgerSetupRate']) get(id).readOnly = pick;
     setupDialog.classList?.toggle('setup-pick-only', pick);
     const description = setupDialog.querySelector?.('.entry-modal-description');
     if (description) description.textContent = pick
-      ? 'Choose the barangay to read meters for. Its due date and water rate were set by an admin.'
+      ? 'Offline: choose the barangay to read meters for. Its due date and water rate can be changed when online.'
       : 'Set your service area, due date and water rate.';
     const continueLabel = setupDialog.querySelector?.('.setup-continue')?.firstChild;
     if (continueLabel) continueLabel.textContent = pick ? 'Open barangay ' : 'Continue ';
@@ -376,7 +378,7 @@
     if (savingSetup) return;
     const area = areas.find((item) => item.name === setupArea.value);
     if (pickOnly()) {
-      // Offline (or for staff) the dialog only picks an existing setup; changing its rate or due date needs internet.
+      // Offline the dialog only picks a saved setup; changing its rate or due date needs internet.
       const saved = setups.get(setupArea.value);
       if (!saved) return needsInternet('Creating a billing setup');
       if (get('ledgerSetupDue').value !== saved.due || get('ledgerSetupRate').value !== saved.rate)
@@ -432,7 +434,8 @@
   get('ledgerSearch').addEventListener('input', render);
   get('generateLedgerBills').addEventListener('click', async () => {
     if (generating || saving || loading || dirty || !currentSetup()) return;
-    if (staff || offlineMode || workingOffline()) return needsInternet('Generating bills');
+    if (staff) return adminOnly('Generating bills');
+    if (offlineMode || workingOffline()) return needsInternet('Generating bills');
     generating = true;
     get('changeLedgerSetup').disabled = true;
     setFieldsDisabled(true);
@@ -508,7 +511,7 @@
     areas = registered.filter((area) => Number(area.is_active) === 1);
     get('changeLedgerSetup').disabled = false;
     setups = new Map(saved.map((setup) => [setup.barangay, setup]));
-    // Staff (and offline) can only open barangays that already have this month's setup.
+    // Offline, only barangays whose setup was saved on this computer can be opened.
     areas
       .filter((area) => !pickOnly() || setups.has(area.name))
       .forEach((area) => setupArea.add(new Option(globalThis.barangayLabel?.(area.name) ?? area.name, area.name)));
@@ -520,8 +523,6 @@
       loadSetupFields();
       setupDialog.showModal();
     }
-    if (staff && !setups.size)
-      AdminUI.message('No billing setup for this month yet. Ask an admin to set one up before recording meter readings.');
   } catch (error) {
     get('changeLedgerSetup').disabled = true;
     await showNotice('Billing setup unavailable', error.message + ' Reload the page to try again.');
