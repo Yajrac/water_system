@@ -374,7 +374,8 @@ if (feedbackMenu) {
     }
   }
   AdminAuth.ready.then(user => {
-    if (!user || user.mustChangePassword) return;
+    // Customer feedback is for admins; staff do not have that page.
+    if (!user || user.role !== 'admin' || user.mustChangePassword) return;
     refreshFeedbackBadge();
     setInterval(refreshFeedbackBadge, 30000);
     window.addEventListener('focus', refreshFeedbackBadge);

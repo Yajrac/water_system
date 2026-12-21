@@ -494,7 +494,13 @@ function applyRoleToPage(user) {
     if (user?.role !== 'staff') return document.documentElement.classList.remove('role-staff');
     document.documentElement.classList.add('role-staff');
     document.querySelectorAll('.sidebar-menu a[href]').forEach((link) => {
-      const page = link.getAttribute('href').split(/[?#]/)[0];
+      let page = link.getAttribute('href').split(/[?#]/)[0];
+      // Staff menu opens their work pages, which also work offline.
+      const workPage = { 'generated-bills.html': 'billing.html', 'payment-history.html': 'record-payment.html' }[page];
+      if (workPage) {
+        link.setAttribute('href', workPage);
+        page = workPage;
+      }
       const item = link.closest('li') || link;
       item.hidden = !AdminAuth.staffPages.includes(page);
     });

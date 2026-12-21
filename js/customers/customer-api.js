@@ -37,7 +37,8 @@ const CustomerAPI = {
   async listOffline(filters) {
     const search = String(filters.search || '').toLowerCase();
     const status = filters.status || '';
-    const rows = (await PWSSOffline.getAll('customers')).filter((customer) => {
+    const everyone = await PWSSOffline.getAll('customers');
+    const rows = everyone.filter((customer) => {
       if (search && ![customer.name, customer.account, customer.submitterNumber]
         .some((value) => String(value || '').toLowerCase().includes(search))) return false;
       if (filters.barangayId && String(customer.barangayId) !== String(filters.barangayId)) return false;
@@ -55,7 +56,13 @@ const CustomerAPI = {
     const page = Math.min(Math.max(1, Number(filters.page) || 1), Math.max(1, Math.ceil(rows.length / limit)));
     return {
       customers: rows.slice((page - 1) * limit, page * limit),
-      pagination: { page, limit, total: rows.length },
+      pagination: { page, limit, total: rows.length, pages: Math.max(1, Math.ceil(rows.length / limit)) },
+      // Same totals as the server: every customer, regardless of filters.
+      summary: {
+        total: everyone.length,
+        registered: everyone.filter((c) => ['Approved', 'Installed'].includes(c.serviceStatus)).length,
+        pending: everyone.filter((c) => (c.serviceStatus || 'Pending') === 'Pending').length,
+      },
       offline: true,
     };
   },
@@ -65,7 +72,8 @@ const CustomerAPI = {
       async () => {
         const customer = await PWSSOffline.get('customers', String(id));
         if (!customer) throw new AdminApiError('This customer was not saved on this computer for offline use.', 0);
-        return { customer, bills: [] };
+        // Bills and payments are not kept offline; the profile shows the customer only.
+        return { customer, bills: [], payments: [], disconnections: [] };
       },
     );
   },
@@ -197,6 +205,7 @@ const CustomerAPI = {
       ...payload,
       id: id ? String(id) : 'local-' + opId,
       name,
+      reading: Number(saved?.reading ?? input.reading ?? 0) || 0,
       barangay: this.barangays.find((area) => String(area.id) === payload.barangayId)?.name || input.barangay,
       account: saved?.account || 'Assigned when synced',
       submitterNumber: saved?.submitterNumber || 'Assigned when synced',
