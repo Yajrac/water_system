@@ -332,11 +332,24 @@
       if (!dirty && selectedId !== customer.id) form.elements.consumption.focus();
     }
   });
+  // A new setup is due on the last day of the billing month.
+  const [cycleYear, cycleMonth] = cycle.split('-').map(Number);
+  const endOfMonth = new Date(Date.UTC(cycleYear, cycleMonth, 0)).toISOString().slice(0, 10);
   function loadSetupFields() {
     const setup = setups.get(setupArea.value);
+    const pick = pickOnly();
     get('ledgerSetupDue').min = WaterStore.today();
-    get('ledgerSetupDue').value = setup?.due || WaterStore.today();
+    get('ledgerSetupDue').value = setup?.due || (endOfMonth >= WaterStore.today() ? endOfMonth : WaterStore.today());
     get('ledgerSetupRate').value = setup?.rate || '';
+    // Staff (and offline) only choose a barangay; its due date and rate are set by an admin.
+    for (const id of ['ledgerSetupDue', 'ledgerSetupRate']) get(id).readOnly = pick;
+    setupDialog.classList?.toggle('setup-pick-only', pick);
+    const description = setupDialog.querySelector?.('.entry-modal-description');
+    if (description) description.textContent = pick
+      ? 'Choose the barangay to read meters for. Its due date and water rate were set by an admin.'
+      : 'Set your service area, due date and water rate.';
+    const continueLabel = setupDialog.querySelector?.('.setup-continue')?.firstChild;
+    if (continueLabel) continueLabel.textContent = pick ? 'Open barangay ' : 'Continue ';
   }
   setupArea.addEventListener('change', loadSetupFields);
   get('changeLedgerSetup').addEventListener('click', () => {
@@ -495,7 +508,10 @@
     areas = registered.filter((area) => Number(area.is_active) === 1);
     get('changeLedgerSetup').disabled = false;
     setups = new Map(saved.map((setup) => [setup.barangay, setup]));
-    areas.forEach((area) => setupArea.add(new Option(globalThis.barangayLabel?.(area.name) ?? area.name, area.name)));
+    // Staff (and offline) can only open barangays that already have this month's setup.
+    areas
+      .filter((area) => !pickOnly() || setups.has(area.name))
+      .forEach((area) => setupArea.add(new Option(globalThis.barangayLabel?.(area.name) ?? area.name, area.name)));
     const requested = new URLSearchParams(location.search).get('barangay');
     if (areas.some((area) => area.name === requested)) selectedArea = requested;
     if (pickOnly() && !currentSetup() && setups.size) selectedArea = [...setups.keys()][0];

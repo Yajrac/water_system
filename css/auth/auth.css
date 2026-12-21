@@ -123,27 +123,27 @@
 .auth-glass-brand span {
   display: grid;
   gap: 2px;
-  font-size: 0.72rem;
+  font-size: 0.8rem;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: #9fdcf2;
 }
 .auth-glass-brand strong {
-  font-size: 0.92rem;
+  font-size: 1.02rem;
   letter-spacing: 0;
   text-transform: none;
   color: #fff;
 }
 .auth-glass h1 {
   margin: 0 0 8px;
-  font-size: 1.9rem;
+  font-size: 2.15rem;
   letter-spacing: -0.02em;
   color: #fff;
 }
 .auth-glass-lead {
   margin: 0;
-  font-size: 0.88rem;
+  font-size: 0.98rem;
   line-height: 1.6;
   color: #cfe6f2;
 }
@@ -157,7 +157,7 @@
   flex-direction: column;
   gap: 8px;
   min-width: 0;
-  font-size: 0.82rem;
+  font-size: 0.92rem;
   font-weight: 600;
   color: #e6f4fb;
 }
@@ -208,6 +208,7 @@ html body.auth-page .auth-input input:is(:focus, :focus-visible) {
   background: transparent;
   color: #fff;
   font: inherit;
+  font-size: 1rem;
   font-weight: 500;
 }
 .auth-input input::placeholder { color: rgba(230, 244, 251, 0.6); font-weight: 400; }
@@ -259,7 +260,7 @@ html body.auth-page .auth-submit {
   border-radius: 12px;
   background: #fff;
   color: #05314a;
-  font-size: 0.95rem;
+  font-size: 1.05rem;
   font-weight: 800;
   cursor: pointer;
   transition: transform 120ms ease, box-shadow 150ms ease, background-color 150ms ease;
@@ -292,20 +293,20 @@ html body.auth-page .auth-submit:focus-visible { outline: 3px solid #7fd8f5; out
   border-radius: 10px;
   background: rgba(225, 29, 72, 0.18);
   color: #ffdbe2;
-  font-size: 0.85rem;
+  font-size: 0.92rem;
 }
 .auth-glass .demo-credentials {
   margin: 22px 0 0;
   padding-top: 16px;
   border-top: 1px solid rgba(255, 255, 255, 0.16);
   color: #b8d9e8;
-  font-size: 0.75rem;
+  font-size: 0.82rem;
   line-height: 1.6;
   text-align: center;
 }
 .auth-footnote {
   margin: 0;
-  font-size: 0.75rem;
+  font-size: 0.82rem;
   color: rgba(207, 230, 242, 0.75);
 }
 
@@ -346,7 +347,7 @@ html body.auth-page .auth-submit:focus-visible { outline: 3px solid #7fd8f5; out
     padding-bottom: calc(24px + var(--auth-keyboard-space, 0px) + env(safe-area-inset-bottom, 0px));
   }
   .auth-glass { padding: 26px 20px 22px; border-radius: 18px; }
-  .auth-glass h1 { font-size: 1.6rem; }
+  .auth-glass h1 { font-size: 1.8rem; }
   html body.auth-page .auth-input input { font-size: 16px; scroll-margin-block: 24px; }
   .auth-glow-one { width: 280px; height: 280px; left: -10%; }
   .auth-glow-two { width: 240px; height: 240px; right: -10%; }

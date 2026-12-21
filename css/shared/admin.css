@@ -3110,3 +3110,14 @@ html.role-staff .sidebar-menu li:has(> a[href="feedback.html"]),
 html.role-staff .sidebar-menu li:has(> a[href="reports.html"]) {
   display: none;
 }
+/* Billing setup opened by staff or offline: due date and rate are shown, not edited. */
+.setup-pick-only #ledgerSetupDue,
+.setup-pick-only #ledgerSetupRate {
+  background: var(--table-heading, #eef4f8);
+  color: var(--color-ink-muted);
+  cursor: not-allowed;
+}
+.setup-pick-only .date-picker-button {
+  pointer-events: none;
+  opacity: 0.45;
+}
