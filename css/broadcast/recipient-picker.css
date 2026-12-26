@@ -169,3 +169,10 @@ html.theme-teal[data-page='broadcast'] .section-tab-panel table tbody tr:hover {
 [data-theme='dark'] .notice-status-pill.is-draft { background: #243440; color: #a9b8c2; }
 td.notice-recipient-count { font-weight: 800; color: var(--color-ink); font-variant-numeric: tabular-nums; }
 td.notice-message-cell { max-width: 420px; color: var(--color-ink); line-height: 1.5; }
+
+/* Phone: notification history keeps Created, Message and Status; give the message most of the width. */
+@media screen and (max-width: 600px) {
+  html[data-page='broadcast'] .mobile-record-table th:nth-child(1) { width: 26%; }
+  html[data-page='broadcast'] .mobile-record-table th:nth-child(5) { width: 48%; }
+  html[data-page='broadcast'] .mobile-record-table th:nth-child(6) { width: 26%; }
+}

@@ -6,6 +6,7 @@
     consumptionRows: [0, 1, 2, 3], feedbackRows: [0, 1, 4, 5],
     disconnectRows: [0, 3, 4, 5], barangayRows: [0, 2, 3],
     cashierRows: [0, 1, 3, 4], activityRows: [0, 1, 3], consumerActivityRows: [0, 1, 3],
+    staffActivityRows: [0, 1, 3], staffRows: [0, 2, 4], noticeRows: [0, 4, 5],
   };
   const titles = { 'Billing month': 'Month', 'Previous reading': 'Previous',
     'Current reading': 'Reading', 'Outstanding balance': 'Balance',
